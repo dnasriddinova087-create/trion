@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "TRION",
+    "slug": "trion-companion",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "trion",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#111522",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.trion.companion"
+    },
+    "android": {
+      "package": "app.trion.companion",
+      "adaptiveIcon": {
+        "backgroundColor": "#111522"
+      }
+    },
+    "plugins": ["expo-router"]
+  }
+}

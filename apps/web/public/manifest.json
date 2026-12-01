@@ -1,0 +1,16 @@
+{
+  "name": "TRION — Two Friends. One You.",
+  "short_name": "TRION",
+  "description": "Interactive Dual AI Companion Platform with 3D Avatars, Voice, and Private Mode.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111522",
+  "theme_color": "#111522",
+  "icons": [
+    {
+      "src": "/trion-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

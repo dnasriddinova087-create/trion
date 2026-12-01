@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: trion-api
+    runtime: docker
+    rootDir: services/api
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: TRION_ENV
+        value: production
+      - key: TRION_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: TRION_CORS_ORIGINS
+        sync: false
+      - key: AI_PROVIDER
+        value: mock
