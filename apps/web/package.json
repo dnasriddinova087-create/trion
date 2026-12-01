@@ -10,18 +10,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@react-three/drei": "9.117.3",
-    "@react-three/fiber": "8.17.10",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "lucide-react": "0.468.0",
     "next": "15.5.9",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "three": "0.170.0"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
-    "@types/react": "18.3.17",
-    "@types/react-dom": "18.3.1",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
     "@types/three": "0.170.0",
     "autoprefixer": "10.4.20",
     "postcss": "8.4.49",
