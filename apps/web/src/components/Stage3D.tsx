@@ -69,7 +69,7 @@ function SeasonalParticles({
   particleType: string;
   lowPower: boolean;
 }) {
-  const count = lowPower ? 30 : 100;
+  const count = lowPower ? 30 : 110;
   const pointsRef = useRef<THREE.Points>(null);
 
   const { positions, color, speed, driftDown } = useMemo(() => {
@@ -129,41 +129,135 @@ function SeasonalParticles({
   );
 }
 
-function StudioCompanionCard({
+function StudioCompanionActor({
   character,
   runtime,
+  partnerSpeaking,
   scene,
   posture,
+  pointerOffset,
   statusLabels,
 }: {
   character: CharacterProfile;
   runtime: CharacterRuntimeState;
+  partnerSpeaking: boolean;
   scene: EnvironmentScene;
   posture: "stand" | "sit" | "walk";
+  pointerOffset: { x: number; y: number };
   statusLabels: Stage3DProps["statusLabels"];
 }) {
   const isMale = character.gender === "male";
   const displayName = character.custom_name || (isMale ? "Amir" : "Aliya");
   const imgSrc = resolveAvatarImage(character, scene.season);
 
+  const actorRef = useRef<HTMLDivElement>(null);
   const [mouthLevel, setMouthLevel] = useState(0);
 
+  // Continuous 60fps procedural life: breathing, weight shift, walk stride, speaking emphasis, partner gaze
   useEffect(() => {
-    if (!runtime.isSpeaking) {
-      setMouthLevel(0);
-      return;
-    }
     let raf = 0;
-    const tick = () => {
-      const elapsed = performance.now() - runtime.speechStartedAt;
-      const w = animationManager.sampleVisemeWeight(runtime.visemes, elapsed);
-      const pulse = Math.max(w, 0.25 + Math.abs(Math.sin(elapsed / 85)) * 0.65);
-      setMouthLevel(pulse);
-      raf = requestAnimationFrame(tick);
+    const phaseOffset = isMale ? 0 : 1.7;
+
+    const animate = () => {
+      const now = performance.now();
+      const t = now / 1000 + phaseOffset;
+
+      let tx = 0;
+      let ty = 0;
+      let rotX = pointerOffset.y * -4;
+      let rotY = (isMale ? 4 : -4) + pointerOffset.x * 7;
+      let rotZ = 0;
+      let scale = 1;
+      let scaleY = 1 + Math.sin(t * 1.7) * 0.008; // subtle continuous chest breathing
+
+      // Posture physics
+      if (posture === "sit") {
+        ty += 26;
+        scale *= 0.93;
+        rotX += 5;
+        tx += Math.sin(t * 0.8) * 3;
+      } else if (posture === "walk") {
+        tx += Math.sin(t * 1.35) * 18;
+        ty += -Math.abs(Math.sin(t * 3.8)) * 11;
+        rotZ += Math.sin(t * 3.8) * 2.4;
+        rotY += Math.cos(t * 1.35) * 9;
+      } else {
+        // Alive standing sway
+        tx += Math.sin(t * 0.75) * 5;
+        ty += Math.sin(t * 1.65) * 3;
+        rotZ += Math.sin(t * 0.65) * 1.1;
+        rotY += Math.sin(t * 0.55) * 3.5;
+      }
+
+      // Speech syllable motion & visemes
+      let liveMouth = 0;
+      if (runtime.isSpeaking) {
+        const elapsed = now - runtime.speechStartedAt;
+        const w = animationManager.sampleVisemeWeight(runtime.visemes, elapsed);
+        liveMouth = Math.max(w, 0.25 + Math.abs(Math.sin(elapsed / 85)) * 0.68);
+        scale *= 1.03 + liveMouth * 0.012;
+        ty += -4 - liveMouth * 4;
+        rotX += Math.sin(elapsed / 140) * 2.2;
+        rotY = pointerOffset.x * 5; // face user directly when talking
+      } else if (partnerSpeaking && !runtime.isExcludedInPrivate) {
+        // Turn toward partner and nod attentively
+        rotY = isMale ? 14 : -14;
+        rotX += Math.sin(t * 3.2) * 2.6;
+      }
+
+      // Emotion & Private Mode reactions
+      if (runtime.isExcludedInPrivate) {
+        rotY = isMale ? -28 : 28;
+        scale *= 0.85;
+        ty += 12;
+        tx += isMale ? -14 : 14;
+      } else if (runtime.isAllowedInPrivate) {
+        scale *= 1.06;
+        rotY = pointerOffset.x * 4;
+      } else if (runtime.cue === "curious_tilt") {
+        rotZ += isMale ? 3.5 : -3.5;
+        rotX -= 2;
+      } else if (runtime.cue === "laugh") {
+        ty += Math.sin(t * 11) * 4 - 4;
+        rotZ += Math.sin(t * 7) * 2;
+      } else if (runtime.cue === "wave_goodbye") {
+        rotZ += Math.sin(t * 5) * 3;
+      }
+
+      if (actorRef.current) {
+        actorRef.current.style.transform = `perspective(900px) translate3d(${tx.toFixed(
+          2
+        )}px, ${ty.toFixed(2)}px, 0) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(
+          2
+        )}deg) rotateZ(${rotZ.toFixed(2)}deg) scale(${scale.toFixed(4)}, ${(scale * scaleY).toFixed(
+          4
+        )})`;
+      }
+
+      if (runtime.isSpeaking) {
+        setMouthLevel(liveMouth);
+      } else {
+        setMouthLevel(0);
+      }
+
+      raf = requestAnimationFrame(animate);
     };
-    raf = requestAnimationFrame(tick);
+
+    raf = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(raf);
-  }, [runtime.isSpeaking, runtime.speechStartedAt, runtime.visemes]);
+  }, [
+    isMale,
+    posture,
+    pointerOffset.x,
+    pointerOffset.y,
+    partnerSpeaking,
+    runtime.cue,
+    runtime.isAllowedInPrivate,
+    runtime.isExcludedInPrivate,
+    runtime.isSpeaking,
+    runtime.speechStartedAt,
+    runtime.visemes,
+  ]);
 
   const statusText = runtime.isExcludedInPrivate
     ? statusLabels.earsCovered
@@ -171,36 +265,13 @@ function StudioCompanionCard({
     ? statusLabels.speaking
     : statusLabels.listening;
 
-  const postureClass =
-    posture === "sit"
-      ? "translate-y-4 scale-[0.95]"
-      : posture === "walk"
-      ? "animate-[bounce_2.2s_ease-in-out_infinite]"
-      : "";
-
-  const motionClass = runtime.isExcludedInPrivate
-    ? "scale-[0.88] opacity-35 grayscale-[45%] -translate-y-1"
-    : runtime.isAllowedInPrivate
-    ? "scale-[1.04] z-20"
-    : runtime.isSpeaking
-    ? "scale-[1.03] -translate-y-1 z-10"
-    : runtime.cue === "curious_tilt"
-    ? isMale
-      ? "rotate-[1.2deg]"
-      : "-rotate-[1.2deg]"
-    : runtime.cue === "laugh"
-    ? "-translate-y-1.5 scale-[1.02]"
-    : "";
-
   return (
-    <div
-      className={`relative flex h-full w-1/2 max-w-[265px] flex-col items-center justify-end transition-all duration-500 ${motionClass} ${postureClass}`}
-    >
+    <div className="relative flex h-full w-1/2 max-w-[275px] flex-col items-center justify-end">
       {/* Top Status Pill */}
       <div
-        className={`mb-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md transition-all ${
+        className={`relative z-20 mb-1.5 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md transition-all ${
           runtime.isSpeaking
-            ? "border-trion-pearl/80 bg-trion-deep/95 text-trion-pearl shadow-glow"
+            ? "border-trion-pearl/85 bg-trion-deep/95 text-trion-pearl shadow-glow"
             : runtime.isExcludedInPrivate
             ? "border-amber-400/50 bg-trion-midnight/90 text-amber-200"
             : runtime.isAllowedInPrivate
@@ -217,39 +288,56 @@ function StudioCompanionCard({
         ) : null}
         <span className="font-semibold text-trion-pearl">{displayName}</span>
         <span className="opacity-45">•</span>
-        <span className="truncate max-w-[110px]">{statusText}</span>
+        <span className="max-w-[115px] truncate">{statusText}</span>
       </div>
 
-      {/* Studio Portrait Frame */}
+      {/* Articulated 3D-Transformed Studio Actor (feathered blend, no stiff box) */}
       <div
-        className={`relative aspect-[3/4] w-full overflow-hidden rounded-3xl border transition-all duration-500 ${
-          runtime.isSpeaking
-            ? "border-trion-pearl/75 shadow-[0_0_38px_-6px_rgba(244,245,247,0.45)]"
-            : runtime.isAllowedInPrivate
-            ? "border-emerald-400/60 shadow-[0_0_32px_-8px_rgba(52,211,153,0.45)]"
-            : "border-trion-silver/25 shadow-2xl"
+        ref={actorRef}
+        className={`relative aspect-[3/4] w-full will-change-transform transition-opacity duration-500 ${
+          runtime.isExcludedInPrivate ? "opacity-35 grayscale-[45%]" : "opacity-100"
         }`}
-        style={{ backgroundColor: "#111522" }}
       >
-        <img
-          src={imgSrc}
-          alt={displayName}
-          className="h-full w-full object-cover object-top select-none"
-          draggable={false}
-        />
+        {/* Speaking / Private Halo behind character */}
+        {(runtime.isSpeaking || runtime.isAllowedInPrivate) && (
+          <div
+            className="pointer-events-none absolute -inset-3 rounded-full blur-2xl transition-opacity"
+            style={{
+              background: runtime.isAllowedInPrivate
+                ? "radial-gradient(circle, rgba(52,211,153,0.35), transparent 70%)"
+                : "radial-gradient(circle, rgba(244,245,247,0.28), transparent 70%)",
+            }}
+          />
+        )}
 
-        {/* Ambient Seasonal Rim Tint */}
         <div
-          className="pointer-events-none absolute inset-0 opacity-20 mix-blend-soft-light"
+          className="relative h-full w-full overflow-hidden rounded-[2rem]"
           style={{
-            background: `radial-gradient(circle at 50% 15%, ${scene.ambient_light_hex}, transparent 70%)`,
+            WebkitMaskImage:
+              "radial-gradient(ellipse 84% 92% at 50% 45%, #000 62%, transparent 100%)",
+            maskImage:
+              "radial-gradient(ellipse 84% 92% at 50% 45%, #000 62%, transparent 100%)",
           }}
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-trion-midnight/85 via-transparent to-transparent" />
+        >
+          <img
+            src={imgSrc}
+            alt={displayName}
+            className="h-full w-full object-cover object-top select-none"
+            draggable={false}
+          />
+
+          {/* Ambient Seasonal Rim Tint */}
+          <div
+            className="pointer-events-none absolute inset-0 opacity-25 mix-blend-soft-light"
+            style={{
+              background: `radial-gradient(circle at 50% 15%, ${scene.ambient_light_hex}, transparent 72%)`,
+            }}
+          />
+        </div>
 
         {/* Live Lip-Sync Voice Visualizer Bar when Speaking */}
         {runtime.isSpeaking && (
-          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-1 rounded-2xl border border-trion-pearl/25 bg-trion-midnight/80 px-3 py-1.5 backdrop-blur-md">
+          <div className="absolute bottom-3 left-4 right-4 flex items-center justify-center gap-1 rounded-2xl border border-trion-pearl/30 bg-trion-midnight/85 px-3 py-1.5 backdrop-blur-md">
             {[0.6, 1.0, 0.8, 0.95, 0.7].map((mult, idx) => (
               <span
                 key={idx}
@@ -260,18 +348,18 @@ function StudioCompanionCard({
               />
             ))}
             <span className="ml-2 text-[10px] font-medium tracking-wider text-trion-pearl/90 uppercase">
-              {isMale ? "28y Male Voice" : "25y Female Voice"}
+              {isMale ? "28y Male" : "25y Female"}
             </span>
           </div>
         )}
 
         {/* Private Mode Excluded Overlay */}
         {runtime.isExcludedInPrivate && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-trion-midnight/55 backdrop-blur-[2px]">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/50 bg-trion-midnight/90 text-amber-200">
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/60 bg-trion-midnight/90 text-amber-200 shadow-lg">
               <VolumeX className="h-5 w-5" />
             </div>
-            <span className="mt-2 rounded-full bg-trion-midnight/90 px-3 py-1 text-[10px] font-semibold text-amber-200">
+            <span className="mt-2 rounded-full border border-amber-400/30 bg-trion-midnight/90 px-3 py-1 text-[10px] font-semibold text-amber-200">
               {statusLabels.earsCovered}
             </span>
           </div>
@@ -290,13 +378,26 @@ export function Stage3D({
   statusLabels,
 }: Stage3DProps) {
   const [webglReady, setWebglReady] = useState(true);
+  const [pointerOffset, setPointerOffset] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
     setWebglReady(detectWebGLSupport());
   }, []);
 
+  const anySpeakingId = useMemo(
+    () => characters.find((c) => runtimeByCharId[c.id]?.isSpeaking)?.id || null,
+    [characters, runtimeByCharId]
+  );
+
   return (
     <div
+      onMouseMove={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+        const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+        setPointerOffset({ x: nx, y: ny });
+      }}
+      onMouseLeave={() => setPointerOffset({ x: 0, y: 0 })}
       className="relative h-full w-full overflow-hidden rounded-3xl border border-trion-silver/20"
       style={{
         background: `linear-gradient(180deg, ${scene.sky_top_hex} 0%, ${scene.sky_bottom_hex} 58%, #111522 100%)`,
@@ -326,27 +427,30 @@ export function Stage3D({
         </div>
       )}
 
-      {/* Foreground Interactive Dual-Companion Studio Portraits */}
-      <div className="pointer-events-none relative z-10 flex h-full w-full items-end justify-center gap-3 px-3 pb-14 pt-3 sm:gap-6 sm:px-6">
-        {characters.map((ch) => (
-          <StudioCompanionCard
-            key={ch.id}
-            character={ch}
-            runtime={
-              runtimeByCharId[ch.id] || {
-                cue: "idle_listen",
-                isSpeaking: false,
-                isExcludedInPrivate: false,
-                isAllowedInPrivate: false,
-                visemes: [],
-                speechStartedAt: 0,
-              }
-            }
-            scene={scene}
-            posture={posture}
-            statusLabels={statusLabels}
-          />
-        ))}
+      {/* Foreground Articulated Dual-Companion Actors */}
+      <div className="pointer-events-none relative z-10 flex h-full w-full items-end justify-center gap-2 px-3 pb-14 pt-3 sm:gap-6 sm:px-6">
+        {characters.map((ch) => {
+          const rt = runtimeByCharId[ch.id] || {
+            cue: "idle_listen" as AnimationCue,
+            isSpeaking: false,
+            isExcludedInPrivate: false,
+            isAllowedInPrivate: false,
+            visemes: [],
+            speechStartedAt: 0,
+          };
+          return (
+            <StudioCompanionActor
+              key={ch.id}
+              character={ch}
+              runtime={rt}
+              partnerSpeaking={Boolean(anySpeakingId && anySpeakingId !== ch.id)}
+              scene={scene}
+              posture={posture}
+              pointerOffset={pointerOffset}
+              statusLabels={statusLabels}
+            />
+          );
+        })}
       </div>
     </div>
   );
