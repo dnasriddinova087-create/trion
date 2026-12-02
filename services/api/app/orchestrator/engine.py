@@ -72,13 +72,22 @@ def detect_private_mode_intent(
     ]
     if any(p in lower for p in enter_phrases):
         chosen = explicit_target_id
-        if not chosen:
-            for ch in characters:
-                if ch.custom_name and ch.custom_name.lower() in lower:
-                    chosen = ch.id
-                    break
+        is_cover_command = any(
+            k in lower for k in ["qulog'ingni yop", "qulog‘ingni yop", "qulogingni yop", "закрой уши", "cover your ears"]
+        )
+        if not chosen and len(characters) >= 2:
+            mentioned = next(
+                (ch for ch in characters if ch.custom_name and ch.custom_name.lower() in lower),
+                None,
+            )
+            if mentioned:
+                # If user says "<Name>, cover your ears", the OTHER companion is the private listener!
+                if is_cover_command and not any(s in lower for s in ["senga", "tebe", "to you", "bilan"]):
+                    other = next((c for c in characters if c.id != mentioned.id), mentioned)
+                    chosen = other.id
+                else:
+                    chosen = mentioned.id
         if not chosen and characters:
-            # Prefer female if feminine cue or male if masculine cue, else slot 1
             for ch in characters:
                 if ch.gender == "female" and any(k in lower for k in ["dugona", "qiz", "ayol", "she", "она"]):
                     chosen = ch.id
@@ -87,7 +96,8 @@ def detect_private_mode_intent(
                     chosen = ch.id
                     break
         if not chosen and characters:
-            chosen = characters[0].id
+            # Default to female companion if user didn't specify (both genders supported equally)
+            chosen = characters[-1].id
         return ("enter", chosen)
 
     return (None, None)

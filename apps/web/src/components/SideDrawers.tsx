@@ -11,8 +11,11 @@ import {
   Check,
   Sparkles,
   Sliders,
+  Volume2,
+  KeyRound,
 } from "lucide-react";
 import { TRANSLATIONS } from "@/lib/i18n";
+import { voiceQueue } from "@/lib/voiceQueue";
 import type {
   CharacterProfile,
   EnvironmentScene,
@@ -92,6 +95,9 @@ interface SideDrawersProps {
   onAdminToggleUser: (userId: string, is_active: boolean) => void;
   onDeleteAccount: () => void;
   onLogout: () => void;
+  geminiKey: string;
+  openaiKey: string;
+  onSaveApiKeys: (geminiKey: string, openaiKey: string) => void;
 }
 
 export function SideDrawers(props: SideDrawersProps) {
@@ -100,6 +106,8 @@ export function SideDrawers(props: SideDrawersProps) {
   const [newMemCat, setNewMemCat] = useState<MemoryItem["category"]>("preference");
   const [newMemText, setNewMemText] = useState("");
   const [selectedCharIdx, setSelectedCharIdx] = useState(0);
+  const [gemInput, setGemInput] = useState(props.geminiKey);
+  const [oaiInput, setOaiInput] = useState(props.openaiKey);
 
   if (!activeTab) return null;
 
@@ -425,6 +433,80 @@ export function SideDrawers(props: SideDrawersProps) {
                 <span>Voice Autoplay</span>
                 <span className="font-semibold">{props.voiceAutoplay ? "ON" : "OFF"}</span>
               </button>
+
+              <div className="space-y-2 rounded-2xl border border-trion-silver/20 bg-trion-deep/30 p-3.5">
+                <div className="flex items-center gap-1.5 font-semibold text-trion-silver">
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Voice Test (28y Male / 25y Female)</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      voiceQueue.speakSample(
+                        "male",
+                        language,
+                        language === "ru"
+                          ? "Привет! Я твой 28-летний ИИ-друг."
+                          : language === "en"
+                          ? "Hey, I am your twenty eight year old male AI companion."
+                          : "Salom! Men sening 28 yoshli erkak sun'iy intellekt do'stingman."
+                      )
+                    }
+                    className="rounded-xl border border-trion-silver/25 bg-trion-midnight py-2 text-[11px] font-medium text-trion-pearl hover:border-trion-pearl"
+                  >
+                    Test Male (28y)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      voiceQueue.speakSample(
+                        "female",
+                        language,
+                        language === "ru"
+                          ? "Привет! Я твоя 25-летняя ИИ-подруга."
+                          : language === "en"
+                          ? "Hi there! I am your twenty five year old female AI companion."
+                          : "Salom! Men sening 25 yoshli qiz sun'iy intellekt do'stingman."
+                      )
+                    }
+                    className="rounded-xl border border-trion-silver/25 bg-trion-midnight py-2 text-[11px] font-medium text-trion-pearl hover:border-trion-pearl"
+                  >
+                    Test Female (25y)
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 rounded-2xl border border-trion-silver/20 bg-trion-deep/30 p-3.5">
+                <div className="flex items-center gap-1.5 font-semibold text-trion-silver">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Live AI API Key (Browser Local)</span>
+                </div>
+                <p className="text-[11px] text-trion-silver/70">
+                  Gemini yoki OpenAI API kalitini kiritsangiz, qahramonlar to‘liq real LLM bilan jonli javob beradi (kalit faqat brauzeringizda saqlanadi).
+                </p>
+                <input
+                  type="password"
+                  value={gemInput}
+                  onChange={(e) => setGemInput(e.target.value)}
+                  placeholder="Gemini API Key (AIza...)"
+                  className="w-full rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-2 text-xs text-trion-pearl outline-none"
+                />
+                <input
+                  type="password"
+                  value={oaiInput}
+                  onChange={(e) => setOaiInput(e.target.value)}
+                  placeholder="OpenAI API Key (sk-...)"
+                  className="w-full rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-2 text-xs text-trion-pearl outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => props.onSaveApiKeys(gemInput.trim(), oaiInput.trim())}
+                  className="w-full rounded-xl bg-trion-pearl py-2 text-xs font-semibold text-trion-midnight"
+                >
+                  Save API Key
+                </button>
+              </div>
 
               <div className="rounded-2xl border border-trion-silver/15 bg-trion-deep/20 p-3 text-[11px] text-trion-silver/80">
                 <Sparkles className="mb-1 inline h-3.5 w-3.5 text-trion-silver" />{" "}

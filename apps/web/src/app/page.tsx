@@ -36,6 +36,7 @@ const Stage3D = dynamic(() => import("@/components/Stage3D").then((m) => m.Stage
   ),
 });
 import { animationManager } from "@/lib/animationStateManager";
+import { generateBrowserLiveOrSmartReply } from "@/lib/companionBrain";
 import {
   FALLBACK_OUTFITS,
   FALLBACK_SCENES,
@@ -76,7 +77,7 @@ const DEMO_CHARACTERS: CharacterProfile[] = [
       assertiveness: 0.65,
       traits: ["calm", "logical", "witty"],
     },
-    voice: { provider: "mock", voice_id: "onyx", speech_rate: 0.98, pitch: 0.92, pause_ms: 240 },
+    voice: { provider: "mock", voice_id: "onyx", speech_rate: 0.96, pitch: 0.85, pause_ms: 230 },
     appearance: {
       outfit_code: "navy_tailored",
       primary_color: "#252C40",
@@ -101,7 +102,7 @@ const DEMO_CHARACTERS: CharacterProfile[] = [
       assertiveness: 0.62,
       traits: ["warm", "curious", "cheerful"],
     },
-    voice: { provider: "mock", voice_id: "nova", speech_rate: 1.03, pitch: 1.08, pause_ms: 190 },
+    voice: { provider: "mock", voice_id: "nova", speech_rate: 1.03, pitch: 1.15, pause_ms: 190 },
     appearance: {
       outfit_code: "pearl_jacket_female",
       primary_color: "#2E3752",
@@ -132,8 +133,13 @@ export default function TrionApp() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [mode, setMode] = useState<ConversationMode>("friends");
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [privateMessages, setPrivateMessages] = useState<ChatMessageItem[]>([]);
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
+
+  const [geminiKey, setGeminiKey] = useState("");
+  const [openaiKey, setOpenaiKey] = useState("");
+  const usedOutputsRef = useRef<Set<string>>(new Set());
 
   const [showNamingModal, setShowNamingModal] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(null);
@@ -193,7 +199,7 @@ export default function TrionApp() {
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, privateMessages, privateSessionId]);
 
   const syncPrivateVisuals = useCallback(
     (allowedId: string | null, excludedId: string | null) => {
@@ -261,6 +267,16 @@ export default function TrionApp() {
     if (savedLang === "uz" || savedLang === "ru" || savedLang === "en") {
       setLanguage(savedLang);
     }
+    if (typeof window !== "undefined") {
+      const gKey = localStorage.getItem("trion_byok_gemini") || "";
+      const oKey = localStorage.getItem("trion_byok_openai") || "";
+      setGeminiKey(gKey);
+      setOpenaiKey(oKey);
+      if (gKey || oKey) {
+        setAiIsMock(false);
+        setAiProviderName(gKey ? "gemini-byok" : "openai-byok");
+      }
+    }
     const savedToken = typeof window !== "undefined" ? localStorage.getItem("trion_token") : null;
     if (savedToken) {
       setToken(savedToken);
@@ -284,8 +300,10 @@ export default function TrionApp() {
 
   const handleEnterDemoMode = () => {
     setIsDemoMode(true);
-    setAiIsMock(true);
-    setAiProviderName("local-preview");
+    if (!geminiKey && !openaiKey) {
+      setAiIsMock(true);
+      setAiProviderName("trion-local-brain");
+    }
     setCharacters(DEMO_CHARACTERS);
     setShowNamingModal(true);
     setStep("stage");
@@ -416,6 +434,7 @@ export default function TrionApp() {
   const startPrivateSessionWith = async (allowedCharId: string) => {
     const excluded = characters.find((c) => c.id !== allowedCharId);
     if (!excluded) return;
+    setPrivateMessages([]);
     if (isDemoMode || !token) {
       setPrivateSessionId("demo-private");
       setPrivateAllowedCharId(allowedCharId);
@@ -436,6 +455,7 @@ export default function TrionApp() {
     if (privateSessionId && token && !isDemoMode) {
       await trionApi.endPrivate(token, privateSessionId, true).catch(() => null);
     }
+    setPrivateMessages([]);
     setPrivateSessionId(null);
     setPrivateAllowedCharId(null);
     setPrivateExcludedCharId(null);
@@ -443,15 +463,23 @@ export default function TrionApp() {
     syncPrivateVisuals(null, null);
   };
 
+  const appendMessage = (item: ChatMessageItem, isPriv: boolean) => {
+    if (isPriv) {
+      setPrivateMessages((prev) => [...prev, item]);
+    } else {
+      setMessages((prev) => [...prev, item]);
+    }
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const text = inputText.trim();
     if (!text || sending) return;
 
+    const currentlyPrivate = Boolean(privateSessionId);
     setInputText("");
     setSending(true);
-    setMessages((prev) => [
-      ...prev,
+    appendMessage(
       {
         id: `u-${Date.now()}`,
         sender_type: "user",
@@ -460,102 +488,98 @@ export default function TrionApp() {
         emotion: "neutral",
         animation_cue: "idle_listen",
       },
-    ]);
+      currentlyPrivate
+    );
 
     try {
       if (isDemoMode || !token) {
         const lower = text.toLowerCase();
-        const male = characters[0];
-        const female = characters[1];
+        const male = characters.find((c) => c.gender === "male") || characters[0];
+        const female = characters.find((c) => c.gender === "female") || characters[1];
         const mName = male.custom_name || "Amir";
-        const fName = female.custom_name || "Laylo";
+        const fName = female.custom_name || "Aliya";
 
         if (
-          lower.includes("qulog") ||
-          lower.includes("sirim") ||
-          lower.includes("secret") ||
-          lower.includes("закрой уши")
-        ) {
-          const target = lower.includes(mName.toLowerCase()) ? male : female;
-          await startPrivateSessionWith(target.id);
-          const replyText =
-            language === "ru"
-              ? "Я закрыл(а) доступ второму агенту. Говори спокойно — это локальный Demo-предпросмотр приватного режима."
-              : language === "en"
-              ? "Isolated Private Mode activated in Demo Preview. Your partner's ears are covered."
-              : "Maxfiy rejim yoqildi! Sherigim qulog‘ini yopdi — bemalol gapiraver.";
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `c-${Date.now()}`,
-              sender_type: "character",
-              character_id: target.id,
-              speaker_name: target.custom_name || "Companion",
-              content: replyText,
-              emotion: "empathetic",
-              animation_cue: "lean_listen",
-              is_mock: true,
-            },
-          ]);
-          return;
-        }
-
-        if (
-          privateSessionId &&
-          (lower.includes("suhbat tugadi") ||
-            lower.includes("sherigingni chaqir") ||
-            lower.includes("talk is over"))
+          currentlyPrivate &&
+          /(suhbat tugadi|sherigingni chaqir|endi hammamiz|разговор окончен|позови напарника|talk is over|call your partner)/i.test(
+            lower
+          )
         ) {
           await exitPrivateSession();
           return;
         }
 
-        const reply1 =
-          language === "ru"
-            ? `[Demo Preview] Понимаю тебя! Как ИИ-друг, я с интересом слушаю: "${text.slice(0, 60)}".`
-            : language === "en"
-            ? `[Demo Preview] Got it — as an AI companion, here is my perspective on "${text.slice(0, 60)}".`
-            : `[Demo Preview] Tushundim! Sun'iy intellekt do‘sting sifatida "${text.slice(0, 50)}" haqida o‘z fikrimni aytaman.`;
-        const reply2 =
-          language === "ru"
-            ? `${mName} хорошо сказал, а я добавлю: как твоё настроение прямо сейчас?`
-            : language === "en"
-            ? `Good point from ${mName}! How are you feeling about it right now?`
-            : `${mName} to‘g‘ri aytdi! Menga ham qiziq — kayfiyating hozir qanday?`;
+        if (
+          !currentlyPrivate &&
+          /(qulog'?ingni yop|qulog‘ingni yop|senga aytadigan sir|sirim bor|maxfiy suhbat|faqat senga|закрой уши|по секрету|cover your ears|i have a secret|private talk)/i.test(
+            lower
+          )
+        ) {
+          const mentionsMale = lower.includes(mName.toLowerCase());
+          const mentionsFemale = lower.includes(fName.toLowerCase());
+          const isCoverCmd = /(qulog'?ingni yop|qulog‘ingni yop|закрой уши|cover your ears)/i.test(lower);
 
-        const demoTurns = privateSessionId
-          ? [
-              {
-                character_id: privateAllowedCharId || female.id,
-                gender: (privateAllowedCharId === male.id ? "male" : "female") as "male" | "female",
-                speaker_name: privateAllowedCharId === male.id ? mName : fName,
-                content: reply1,
-                emotion: "empathetic",
-                animation_cue: "lean_listen" as AnimationCue,
-              },
-            ]
-          : [
-              {
-                character_id: male.id,
-                gender: "male" as const,
-                speaker_name: mName,
-                content: reply1,
-                emotion: "calm",
-                animation_cue: "speak_warm" as AnimationCue,
-              },
-              {
-                character_id: female.id,
-                gender: "female" as const,
-                speaker_name: fName,
-                content: reply2,
-                emotion: "warm",
-                animation_cue: "curious_tilt" as AnimationCue,
-              },
-            ];
+          let target = female;
+          if (mentionsMale && !mentionsFemale) {
+            target = isCoverCmd && !/(senga|bilan)/i.test(lower) ? female : male;
+          } else if (mentionsFemale && !mentionsMale) {
+            target = isCoverCmd && !/(senga|bilan)/i.test(lower) ? male : female;
+          } else if (/(yigit|aka|erkak|\bhe\b|он)/i.test(lower)) {
+            target = male;
+          }
 
-        for (const dt of demoTurns) {
-          setMessages((prev) => [
-            ...prev,
+          await startPrivateSessionWith(target.id);
+          const privTurns = await generateBrowserLiveOrSmartReply({
+            userMessage: text,
+            language,
+            mode: "private",
+            characters,
+            userName: session?.profile.display_name || "Do'stim",
+            history: [],
+            privateAllowedCharId: target.id,
+            usedOutputs: usedOutputsRef.current,
+            geminiKey,
+            openaiKey,
+          });
+          for (const dt of privTurns) {
+            setAiIsMock(dt.is_mock);
+            setAiProviderName(dt.provider);
+            appendMessage(
+              {
+                id: `p-${Date.now()}-${dt.character_id}`,
+                sender_type: "character",
+                character_id: dt.character_id,
+                speaker_name: dt.speaker_name,
+                content: dt.content,
+                emotion: dt.emotion,
+                animation_cue: dt.animation_cue,
+                is_mock: dt.is_mock,
+              },
+              true
+            );
+            await enqueueSpeechForTurn({ ...dt, visemes: [] });
+          }
+          return;
+        }
+
+        const activeFeed = currentlyPrivate ? privateMessages : messages;
+        const turns = await generateBrowserLiveOrSmartReply({
+          userMessage: text,
+          language,
+          mode: currentlyPrivate ? "private" : mode,
+          characters,
+          userName: session?.profile.display_name || "Do'stim",
+          history: activeFeed.map((m) => ({ speaker: m.speaker_name, text: m.content })),
+          privateAllowedCharId: currentlyPrivate ? privateAllowedCharId : null,
+          usedOutputs: usedOutputsRef.current,
+          geminiKey,
+          openaiKey,
+        });
+
+        for (const dt of turns) {
+          setAiIsMock(dt.is_mock);
+          setAiProviderName(dt.provider);
+          appendMessage(
             {
               id: `d-${Date.now()}-${dt.character_id}`,
               sender_type: "character",
@@ -564,9 +588,11 @@ export default function TrionApp() {
               content: dt.content,
               emotion: dt.emotion,
               animation_cue: dt.animation_cue,
-              is_mock: true,
-            },
-          ]);
+              partner_reaction_cue: dt.partner_reaction_cue,
+              is_mock: dt.is_mock,
+            } as ChatMessageItem,
+            currentlyPrivate
+          );
           await enqueueSpeechForTurn({ ...dt, visemes: [] });
         }
         return;
@@ -582,8 +608,7 @@ export default function TrionApp() {
         if (res.turn) {
           setAiIsMock(res.turn.is_mock);
           setAiProviderName(res.turn.ai_provider);
-          setMessages((prev) => [
-            ...prev,
+          appendMessage(
             {
               id: res.turn!.message_id,
               sender_type: "character",
@@ -595,7 +620,8 @@ export default function TrionApp() {
               is_mock: res.turn!.is_mock,
               provider: res.turn!.ai_provider,
             },
-          ]);
+            true
+          );
           await enqueueSpeechForTurn({
             character_id: res.turn.character_id,
             gender: res.turn.gender,
@@ -627,8 +653,7 @@ export default function TrionApp() {
           text
         );
         if (firstPriv.turn) {
-          setMessages((prev) => [
-            ...prev,
+          appendMessage(
             {
               id: firstPriv.turn!.message_id,
               sender_type: "character",
@@ -639,7 +664,8 @@ export default function TrionApp() {
               animation_cue: firstPriv.turn!.animation_cue as AnimationCue,
               is_mock: firstPriv.turn!.is_mock,
             },
-          ]);
+            true
+          );
           await enqueueSpeechForTurn({
             character_id: firstPriv.turn.character_id,
             gender: firstPriv.turn.gender,
@@ -711,21 +737,31 @@ export default function TrionApp() {
       alert("Browser SpeechRecognition is unavailable in this browser. Type your message instead.");
       return;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rec = new (SpeechRec as any)();
-    rec.lang = language === "ru" ? "ru-RU" : language === "en" ? "en-US" : "uz-UZ";
-    rec.interimResults = false;
-    rec.onresult = (evt: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
-      const transcript = evt.results[0]?.[0]?.transcript || "";
-      if (transcript) {
-        setInputText((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      }
+    const startRec = (langTag: string, allowFallback: boolean) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rec = new (SpeechRec as any)();
+      rec.lang = langTag;
+      rec.interimResults = false;
+      rec.onresult = (evt: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
+        const transcript = evt.results[0]?.[0]?.transcript || "";
+        if (transcript) {
+          setInputText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      rec.onerror = (evt: { error?: string }) => {
+        if (allowFallback && evt?.error === "language-not-supported") {
+          startRec("tr-TR", false);
+          return;
+        }
+        setIsListeningMic(false);
+      };
+      rec.onend = () => setIsListeningMic(false);
+      recognitionRef.current = rec;
+      setIsListeningMic(true);
+      rec.start();
     };
-    rec.onerror = () => setIsListeningMic(false);
-    rec.onend = () => setIsListeningMic(false);
-    recognitionRef.current = rec;
-    setIsListeningMic(true);
-    rec.start();
+    const initialLang = language === "ru" ? "ru-RU" : language === "en" ? "en-US" : "uz-UZ";
+    startRec(initialLang, language === "uz");
   };
 
   const openAdminDrawer = async () => {
@@ -980,18 +1016,24 @@ export default function TrionApp() {
             </div>
           )}
 
-          {/* Message Feed */}
+          {/* Message Feed (strictly isolated between Public and Private Mode) */}
           <div ref={chatScrollRef} className="flex-1 space-y-3 overflow-y-auto pr-1">
-            {messages.length === 0 && (
+            {(privateSessionId ? privateMessages : messages).length === 0 && (
               <div className="flex h-full flex-col items-center justify-center text-center text-xs text-trion-silver/70">
                 <p className="max-w-xs leading-relaxed">
-                  {characters[0]?.custom_name || "Friend 1"} &{" "}
-                  {characters[1]?.custom_name || "Friend 2"} are ready. Say hello or tap the mic!
+                  {privateSessionId
+                    ? `${
+                        characters.find((c) => c.id === privateAllowedCharId)?.custom_name ||
+                        "Companion"
+                      } — ${t.privateBannerDesc}`
+                    : `${characters[0]?.custom_name || "Amir"} & ${
+                        characters[1]?.custom_name || "Aliya"
+                      } are ready. Say hello or tap the mic!`}
                 </p>
               </div>
             )}
 
-            {messages.map((msg) => {
+            {(privateSessionId ? privateMessages : messages).map((msg) => {
               const isUser = msg.sender_type === "user";
               const isSystem = msg.sender_type === "system";
               return (
@@ -1105,6 +1147,24 @@ export default function TrionApp() {
         }}
         onSelectScene={async (code) => {
           setActiveSceneCode(code);
+          const matchedScene = scenes.find((s) => s.code === code);
+          if (matchedScene) {
+            const seasonOutfitByGender: Record<string, Record<"male" | "female", string>> = {
+              spring: { male: "spring_casual_male", female: "spring_cardigan_female" },
+              summer: { male: "summer_breeze_male", female: "summer_denim_female" },
+              autumn: { male: "silver_knit_male", female: "autumn_taupe_female" },
+              winter: { male: "winter_parka_male", female: "winter_trench_female" },
+            };
+            const map = seasonOutfitByGender[matchedScene.season];
+            if (map) {
+              setCharacters((prev) =>
+                prev.map((c) => ({
+                  ...c,
+                  appearance: { ...c.appearance, outfit_code: map[c.gender] },
+                }))
+              );
+            }
+          }
           if (token && !isDemoMode) {
             await trionApi.updatePreferences(token, { active_scene_code: code }).catch(() => null);
           }
@@ -1232,7 +1292,23 @@ export default function TrionApp() {
           setToken(null);
           setIsDemoMode(false);
           setMessages([]);
+          setPrivateMessages([]);
           setStep("auth");
+        }}
+        geminiKey={geminiKey}
+        openaiKey={openaiKey}
+        onSaveApiKeys={(gKey, oKey) => {
+          setGeminiKey(gKey);
+          setOpenaiKey(oKey);
+          localStorage.setItem("trion_byok_gemini", gKey);
+          localStorage.setItem("trion_byok_openai", oKey);
+          if (gKey || oKey) {
+            setAiIsMock(false);
+            setAiProviderName(gKey ? "gemini-byok" : "openai-byok");
+          } else {
+            setAiIsMock(true);
+            setAiProviderName("trion-local-brain");
+          }
         }}
       />
     </div>

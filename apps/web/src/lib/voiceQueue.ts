@@ -14,9 +14,86 @@ export interface QueuedSpeechItem {
   onEnd: () => void;
 }
 
+const MALE_VOICE_RE =
+  /\b(male|pavel|dmitry|yuri|maxim|david|mark|daniel|guy|ryan|andrew|brian|george|alex|richard|james|thomas|tolga|mehmet|onyx|ash)\b/i;
+const FEMALE_VOICE_RE =
+  /\b(female|irina|svetlana|elena|milena|katya|zira|aria|jenny|sara|hazel|samantha|victoria|natalia|emma|olivia|emel|yelda|nova|shimmer)\b/i;
+
+function loadVoicesAsync(): Promise<SpeechSynthesisVoice[]> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      resolve([]);
+      return;
+    }
+    const existing = window.speechSynthesis.getVoices();
+    if (existing.length > 0) {
+      resolve(existing);
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(window.speechSynthesis.getVoices());
+    };
+    window.speechSynthesis.addEventListener("voiceschanged", finish, { once: true });
+    setTimeout(finish, 400);
+  });
+}
+
+function selectVoiceForCompanion(
+  voices: SpeechSynthesisVoice[],
+  language: LanguageCode,
+  gender: "male" | "female"
+): { voice: SpeechSynthesisVoice | null; utterLang: string } {
+  if (voices.length === 0) {
+    return {
+      voice: null,
+      utterLang: language === "ru" ? "ru-RU" : language === "en" ? "en-US" : "tr-TR",
+    };
+  }
+
+  // Uzbek rarely exists natively in OS TTS; fall back to Turkic (tr) -> Russian (ru) -> English (en)
+  const preferredLangPrefixes =
+    language === "uz"
+      ? ["uz", "tr", "ru", "en"]
+      : language === "ru"
+      ? ["ru", "en"]
+      : ["en", "ru"];
+
+  for (const prefix of preferredLangPrefixes) {
+    const langPool = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
+    if (langPool.length === 0) continue;
+
+    if (gender === "male") {
+      const explicitMale = langPool.find(
+        (v) => MALE_VOICE_RE.test(v.name) && !FEMALE_VOICE_RE.test(v.name)
+      );
+      if (explicitMale) return { voice: explicitMale, utterLang: explicitMale.lang };
+      const nonFemale = langPool.find((v) => !FEMALE_VOICE_RE.test(v.name));
+      if (nonFemale) return { voice: nonFemale, utterLang: nonFemale.lang };
+      return { voice: langPool[0], utterLang: langPool[0].lang };
+    } else {
+      const explicitFemale = langPool.find(
+        (v) => FEMALE_VOICE_RE.test(v.name) && !MALE_VOICE_RE.test(v.name)
+      );
+      if (explicitFemale) return { voice: explicitFemale, utterLang: explicitFemale.lang };
+      const nonMale = langPool.find((v) => !MALE_VOICE_RE.test(v.name));
+      if (nonMale) return { voice: nonMale, utterLang: nonMale.lang };
+      return {
+        voice: langPool[langPool.length - 1],
+        utterLang: langPool[langPool.length - 1].lang,
+      };
+    }
+  }
+
+  return { voice: voices[0], utterLang: voices[0].lang };
+}
+
 /**
  * Guarantees strictly sequential companion speech playback —
- * the two companions NEVER speak simultaneously.
+ * 28yo Male warm baritone (pitch ~0.86) and 25yo Female natural bright tone (pitch ~1.15).
+ * The two companions NEVER overlap.
  */
 class SequentialVoiceQueue {
   private queue: QueuedSpeechItem[] = [];
@@ -42,6 +119,23 @@ class SequentialVoiceQueue {
     }
   }
 
+  async speakSample(gender: "male" | "female", language: LanguageCode, text: string) {
+    this.stopAll();
+    await new Promise<void>((resolve) => {
+      this.enqueue({
+        characterId: `test-${gender}`,
+        gender,
+        text,
+        language,
+        rate: gender === "male" ? 0.96 : 1.03,
+        pitch: gender === "male" ? 0.85 : 1.15,
+        visemes: [],
+        onStart: () => {},
+        onEnd: resolve,
+      });
+    });
+  }
+
   private async drain() {
     this.isPlaying = true;
     while (this.queue.length > 0) {
@@ -54,13 +148,12 @@ class SequentialVoiceQueue {
           await this.playBrowserSpeech(next);
         }
       } catch {
-        // Fallback timing so lip-sync completes gracefully even if audio is muted/blocked
         const fallbackMs = Math.min(3500, Math.max(1200, next.text.length * 45));
         await new Promise((r) => setTimeout(r, fallbackMs));
       } finally {
         next.onEnd();
       }
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 220));
     }
     this.isPlaying = false;
   }
@@ -81,27 +174,30 @@ class SequentialVoiceQueue {
     });
   }
 
-  private playBrowserSpeech(item: QueuedSpeechItem): Promise<void> {
-    return new Promise((resolve) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        setTimeout(resolve, 1600);
-        return;
-      }
-      const utter = new SpeechSynthesisUtterance(item.text);
-      utter.lang = item.language === "ru" ? "ru-RU" : item.language === "en" ? "en-US" : "uz-UZ";
-      utter.rate = item.rate || 1.0;
-      utter.pitch = item.pitch || (item.gender === "male" ? 0.88 : 1.12);
+  private async playBrowserSpeech(item: QueuedSpeechItem): Promise<void> {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return;
+    }
 
-      const voices = window.speechSynthesis.getVoices();
-      const langPrefix = utter.lang.slice(0, 2);
-      const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
-      if (matching.length > 1) {
-        utter.voice = item.gender === "male" ? matching[0] : matching[matching.length - 1];
-      } else if (matching.length === 1) {
-        utter.voice = matching[0];
-      }
+    const voices = await loadVoicesAsync();
+    const { voice, utterLang } = selectVoiceForCompanion(voices, item.language, item.gender);
 
-      const guardTimer = setTimeout(resolve, Math.min(8000, Math.max(2000, item.text.length * 85)));
+    // Strip visual tags before speaking aloud
+    const spokenText = item.text.replace(/\[.*?\]/g, "").trim();
+    if (!spokenText) return;
+
+    await new Promise<void>((resolve) => {
+      const utter = new SpeechSynthesisUtterance(spokenText);
+      utter.lang = utterLang;
+      if (voice) utter.voice = voice;
+
+      // Distinct 28yo Male vs 25yo Female tuning
+      utter.rate = item.rate || (item.gender === "male" ? 0.96 : 1.03);
+      utter.pitch = item.pitch || (item.gender === "male" ? 0.85 : 1.15);
+
+      const guardMs = Math.min(11000, Math.max(2200, spokenText.length * 90));
+      const guardTimer = setTimeout(resolve, guardMs);
       utter.onend = () => {
         clearTimeout(guardTimer);
         resolve();

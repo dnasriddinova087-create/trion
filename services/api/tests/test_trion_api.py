@@ -117,19 +117,33 @@ async def test_full_user_flow_characters_orchestrator_and_private_isolation():
         assert t1["content"] != t2["content"]
         assert len(t1["visemes"]) > 0
 
-        # 6. Natural language Private Mode detection
+        # 6. Natural language Private Mode detection (both female and male targets)
         priv_detect = await client.post(
             "/api/v1/chat/turn",
             headers=headers,
             json={
                 "conversation_id": conv_id,
-                "content": "Laylo, qulog'ingni yopib tur, senga aytadigan sirim bor.",
+                "content": "Laylo, senga aytadigan sirim bor.",
                 "mode": "friends",
             },
         )
         assert priv_detect.status_code == 200
         assert priv_detect.json()["private_mode_triggered"] is True
         assert priv_detect.json()["private_target_character_id"] == female_id
+
+        # Telling female to cover her ears routes Private Mode to male
+        priv_detect_male = await client.post(
+            "/api/v1/chat/turn",
+            headers=headers,
+            json={
+                "conversation_id": conv_id,
+                "content": "Laylo, qulog'ingni yopib tur.",
+                "mode": "friends",
+            },
+        )
+        assert priv_detect_male.status_code == 200
+        assert priv_detect_male.json()["private_mode_triggered"] is True
+        assert priv_detect_male.json()["private_target_character_id"] == male_id
 
         # 7. Start isolated Private Mode session
         priv_start = await client.post(

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { ContactShadows, Float, Html, OrbitControls } from "@react-three/drei";
+import { Lock, Volume2, VolumeX } from "lucide-react";
 import * as THREE from "three";
 
 import { animationManager } from "@/lib/animationStateManager";
@@ -49,6 +49,19 @@ function detectWebGLSupport(): boolean {
   }
 }
 
+function resolveAvatarImage(character: CharacterProfile, season: EnvironmentScene["season"]): string {
+  const gender = character.gender === "male" ? "male" : "female";
+  const outfit = character.appearance?.outfit_code || "";
+  if (outfit.includes("spring")) return `/avatars/${gender}-spring.jpg`;
+  if (outfit.includes("summer")) return `/avatars/${gender}-summer.jpg`;
+  if (outfit.includes("autumn") || outfit === "silver_knit_male") return `/avatars/${gender}-autumn.jpg`;
+  if (outfit.includes("winter")) return `/avatars/${gender}-winter.jpg`;
+  if (outfit === "navy_tailored" || outfit === "pearl_jacket_female") {
+    return `/avatars/${gender}-default.jpg`;
+  }
+  return `/avatars/${gender}-${season === "spring" || season === "summer" || season === "autumn" || season === "winter" ? season : "default"}.jpg`;
+}
+
 function SeasonalParticles({
   particleType,
   lowPower,
@@ -56,15 +69,15 @@ function SeasonalParticles({
   particleType: string;
   lowPower: boolean;
 }) {
-  const count = lowPower ? 30 : 90;
+  const count = lowPower ? 30 : 100;
   const pointsRef = useRef<THREE.Points>(null);
 
   const { positions, color, speed, driftDown } = useMemo(() => {
     const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
-      arr[i * 3] = (Math.random() - 0.5) * 10;
-      arr[i * 3 + 1] = Math.random() * 5.5 - 0.5;
-      arr[i * 3 + 2] = (Math.random() - 0.5) * 6 - 1;
+      arr[i * 3] = (Math.random() - 0.5) * 11;
+      arr[i * 3 + 1] = Math.random() * 6 - 1;
+      arr[i * 3 + 2] = (Math.random() - 0.5) * 5 - 1;
     }
     const map: Record<string, { color: string; speed: number; driftDown: boolean }> = {
       blossom_petals: { color: "#f9c5d5", speed: 0.35, driftDown: true },
@@ -90,7 +103,7 @@ function SeasonalParticles({
       if (driftDown) {
         y -= delta * speed;
         x += Math.sin(t + i) * delta * 0.16;
-        if (y < -1) y = 4.6;
+        if (y < -2.2) y = 3.8;
       } else {
         y += Math.sin(t * 1.3 + i) * delta * speed * 0.45;
         x += Math.cos(t * 0.9 + i) * delta * 0.09;
@@ -116,263 +129,155 @@ function SeasonalParticles({
   );
 }
 
-function ProceduralCompanion({
+function StudioCompanionCard({
   character,
   runtime,
+  scene,
   posture,
-  poseMode,
   statusLabels,
 }: {
   character: CharacterProfile;
   runtime: CharacterRuntimeState;
+  scene: EnvironmentScene;
   posture: "stand" | "sit" | "walk";
-  poseMode: "splash" | "chat";
   statusLabels: Stage3DProps["statusLabels"];
 }) {
-  const rootRef = useRef<THREE.Group>(null);
-  const headRef = useRef<THREE.Group>(null);
-  const mouthRef = useRef<THREE.Mesh>(null);
-  const leftEyeRef = useRef<THREE.Mesh>(null);
-  const rightEyeRef = useRef<THREE.Mesh>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
-  const rightArmRef = useRef<THREE.Group>(null);
-  const leftLegRef = useRef<THREE.Mesh>(null);
-  const rightLegRef = useRef<THREE.Mesh>(null);
-
   const isMale = character.gender === "male";
-  const baseX = poseMode === "splash" ? (isMale ? -0.34 : 0.34) : isMale ? -1.05 : 1.05;
-  const skinColor = isMale ? "#e7c3a8" : "#f0cfb8";
-  const hairColor = isMale ? "#1b2030" : "#2b2438";
-  const outfitColor = character.appearance?.primary_color || (isMale ? "#252C40" : "#2E3752");
-  const accentColor = character.appearance?.accent_color || "#B9C0CE";
+  const displayName = character.custom_name || (isMale ? "Amir" : "Aliya");
+  const imgSrc = resolveAvatarImage(character, scene.season);
 
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
-    const cue: AnimationCue = runtime.isExcludedInPrivate ? "cover_ears" : runtime.cue;
-    const elapsedSpeechMs = runtime.isSpeaking ? performance.now() - runtime.speechStartedAt : 0;
-    const visemeWeight = runtime.isSpeaking
-      ? animationManager.sampleVisemeWeight(runtime.visemes, elapsedSpeechMs)
-      : 0;
+  const [mouthLevel, setMouthLevel] = useState(0);
 
-    const anim = animationManager.computeTargets(
-      cue,
-      t,
-      runtime.isSpeaking,
-      visemeWeight,
-      character.slot
-    );
-
-    if (rootRef.current) {
-      let targetX = baseX;
-      let targetZ = 0;
-      let targetRotY = isMale ? 0.16 : -0.16;
-      let targetY = posture === "sit" ? -0.35 : 0;
-
-      if (poseMode === "splash") {
-        // Back-to-back arms-crossed premium pose
-        targetRotY = isMale ? -Math.PI / 2 - 0.18 : Math.PI / 2 + 0.18;
-      } else if (runtime.isExcludedInPrivate) {
-        targetX = isMale ? -1.65 : 1.65;
-        targetZ = -1.25;
-        targetRotY = isMale ? -2.2 : 2.2;
-      } else if (runtime.isAllowedInPrivate) {
-        targetX = isMale ? -0.35 : 0.35;
-        targetZ = 0.45;
-        targetRotY = 0;
-      } else if (posture === "walk") {
-        targetY += Math.abs(Math.sin(t * 4)) * 0.04;
-      }
-
-      rootRef.current.position.x = THREE.MathUtils.lerp(rootRef.current.position.x, targetX, 0.08);
-      rootRef.current.position.y = THREE.MathUtils.lerp(rootRef.current.position.y, targetY, 0.08);
-      rootRef.current.position.z = THREE.MathUtils.lerp(rootRef.current.position.z, targetZ, 0.08);
-      rootRef.current.rotation.y = THREE.MathUtils.lerp(rootRef.current.rotation.y, targetRotY, 0.08);
+  useEffect(() => {
+    if (!runtime.isSpeaking) {
+      setMouthLevel(0);
+      return;
     }
+    let raf = 0;
+    const tick = () => {
+      const elapsed = performance.now() - runtime.speechStartedAt;
+      const w = animationManager.sampleVisemeWeight(runtime.visemes, elapsed);
+      const pulse = Math.max(w, 0.25 + Math.abs(Math.sin(elapsed / 85)) * 0.65);
+      setMouthLevel(pulse);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [runtime.isSpeaking, runtime.speechStartedAt, runtime.visemes]);
 
-    if (headRef.current) {
-      headRef.current.rotation.y = THREE.MathUtils.lerp(headRef.current.rotation.y, anim.headYaw, 0.12);
-      headRef.current.rotation.x = THREE.MathUtils.lerp(headRef.current.rotation.x, anim.headPitch, 0.12);
-      headRef.current.rotation.z = THREE.MathUtils.lerp(headRef.current.rotation.z, anim.headRoll, 0.12);
-    }
-
-    if (mouthRef.current) {
-      const sy = Math.max(0.25, anim.mouthOpen * 2.4 + anim.smile * 0.35);
-      const sx = 1 + anim.smile * 0.38;
-      mouthRef.current.scale.set(sx, sy, 1);
-    }
-
-    const eyeScaleY = Math.max(0.08, 1 - anim.blink);
-    if (leftEyeRef.current) leftEyeRef.current.scale.y = eyeScaleY;
-    if (rightEyeRef.current) rightEyeRef.current.scale.y = eyeScaleY;
-
-    if (leftArmRef.current && rightArmRef.current) {
-      if (poseMode === "splash") {
-        // Arms crossed over chest
-        leftArmRef.current.rotation.set(-0.9, 0, -0.65);
-        rightArmRef.current.rotation.set(-0.9, 0, 0.65);
-      } else if (anim.isEarsCovered) {
-        // Raise both hands to cover ears
-        leftArmRef.current.rotation.set(-0.4, 0, 2.35);
-        rightArmRef.current.rotation.set(-0.4, 0, -2.35);
-      } else if (cue === "wave_goodbye") {
-        leftArmRef.current.rotation.set(0, 0, 0.12);
-        rightArmRef.current.rotation.set(0, 0, -2.4 + Math.sin(t * 8) * 0.35);
-      } else if (runtime.isSpeaking) {
-        leftArmRef.current.rotation.set(-0.35 + Math.sin(t * 3.5) * 0.18, 0, 0.25);
-        rightArmRef.current.rotation.set(-0.45 + Math.cos(t * 3.8) * 0.2, 0, -0.25);
-      } else {
-        leftArmRef.current.rotation.set(Math.sin(t * 1.1) * 0.04, 0, 0.14);
-        rightArmRef.current.rotation.set(-Math.sin(t * 1.1) * 0.04, 0, -0.14);
-      }
-    }
-
-    if (leftLegRef.current && rightLegRef.current) {
-      if (posture === "sit") {
-        leftLegRef.current.rotation.x = -1.35;
-        rightLegRef.current.rotation.x = -1.35;
-      } else if (posture === "walk") {
-        leftLegRef.current.rotation.x = Math.sin(t * 4) * 0.35;
-        rightLegRef.current.rotation.x = -Math.sin(t * 4) * 0.35;
-      } else {
-        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, 0, 0.1);
-        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, 0, 0.1);
-      }
-    }
-  });
-
-  const displayName = character.custom_name || (isMale ? "Friend 1" : "Friend 2");
-  const statusBadge = runtime.isExcludedInPrivate
+  const statusText = runtime.isExcludedInPrivate
     ? statusLabels.earsCovered
     : runtime.isSpeaking
     ? statusLabels.speaking
     : statusLabels.listening;
 
+  const postureClass =
+    posture === "sit"
+      ? "translate-y-4 scale-[0.95]"
+      : posture === "walk"
+      ? "animate-[bounce_2.2s_ease-in-out_infinite]"
+      : "";
+
+  const motionClass = runtime.isExcludedInPrivate
+    ? "scale-[0.88] opacity-35 grayscale-[45%] -translate-y-1"
+    : runtime.isAllowedInPrivate
+    ? "scale-[1.04] z-20"
+    : runtime.isSpeaking
+    ? "scale-[1.03] -translate-y-1 z-10"
+    : runtime.cue === "curious_tilt"
+    ? isMale
+      ? "rotate-[1.2deg]"
+      : "-rotate-[1.2deg]"
+    : runtime.cue === "laugh"
+    ? "-translate-y-1.5 scale-[1.02]"
+    : "";
+
   return (
-    <group ref={rootRef} position={[baseX, 0, 0]}>
-      {/* Head & Facial Rig */}
-      <group ref={headRef} position={[0, 1.48, 0]}>
-        <mesh castShadow>
-          <sphereGeometry args={[0.22, 32, 32]} />
-          <meshStandardMaterial color={skinColor} roughness={0.55} />
-        </mesh>
+    <div
+      className={`relative flex h-full w-1/2 max-w-[265px] flex-col items-center justify-end transition-all duration-500 ${motionClass} ${postureClass}`}
+    >
+      {/* Top Status Pill */}
+      <div
+        className={`mb-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md transition-all ${
+          runtime.isSpeaking
+            ? "border-trion-pearl/80 bg-trion-deep/95 text-trion-pearl shadow-glow"
+            : runtime.isExcludedInPrivate
+            ? "border-amber-400/50 bg-trion-midnight/90 text-amber-200"
+            : runtime.isAllowedInPrivate
+            ? "border-emerald-400/50 bg-emerald-950/75 text-emerald-100"
+            : "border-trion-silver/30 bg-trion-midnight/80 text-trion-silver"
+        }`}
+      >
+        {runtime.isExcludedInPrivate ? (
+          <VolumeX className="h-3 w-3 text-amber-300" />
+        ) : runtime.isSpeaking ? (
+          <Volume2 className="h-3 w-3 animate-pulse text-trion-pearl" />
+        ) : runtime.isAllowedInPrivate ? (
+          <Lock className="h-3 w-3 text-emerald-300" />
+        ) : null}
+        <span className="font-semibold text-trion-pearl">{displayName}</span>
+        <span className="opacity-45">•</span>
+        <span className="truncate max-w-[110px]">{statusText}</span>
+      </div>
 
-        {/* Hair */}
-        <mesh position={[0, 0.07, -0.02]} castShadow>
-          <sphereGeometry args={[0.23, 28, 28, 0, Math.PI * 2, 0, isMale ? 1.75 : 2.25]} />
-          <meshStandardMaterial color={hairColor} roughness={0.45} />
-        </mesh>
-        {!isMale && (
-          <>
-            <mesh position={[-0.17, -0.12, -0.04]} castShadow>
-              <capsuleGeometry args={[0.065, 0.24, 8, 12]} />
-              <meshStandardMaterial color={hairColor} roughness={0.45} />
-            </mesh>
-            <mesh position={[0.17, -0.12, -0.04]} castShadow>
-              <capsuleGeometry args={[0.065, 0.24, 8, 12]} />
-              <meshStandardMaterial color={hairColor} roughness={0.45} />
-            </mesh>
-          </>
-        )}
+      {/* Studio Portrait Frame */}
+      <div
+        className={`relative aspect-[3/4] w-full overflow-hidden rounded-3xl border transition-all duration-500 ${
+          runtime.isSpeaking
+            ? "border-trion-pearl/75 shadow-[0_0_38px_-6px_rgba(244,245,247,0.45)]"
+            : runtime.isAllowedInPrivate
+            ? "border-emerald-400/60 shadow-[0_0_32px_-8px_rgba(52,211,153,0.45)]"
+            : "border-trion-silver/25 shadow-2xl"
+        }`}
+        style={{ backgroundColor: "#111522" }}
+      >
+        <img
+          src={imgSrc}
+          alt={displayName}
+          className="h-full w-full object-cover object-top select-none"
+          draggable={false}
+        />
 
-        {/* Eyes */}
-        <mesh ref={leftEyeRef} position={[-0.075, 0.025, 0.195]}>
-          <sphereGeometry args={[0.024, 16, 16]} />
-          <meshStandardMaterial color="#111522" roughness={0.2} />
-        </mesh>
-        <mesh ref={rightEyeRef} position={[0.075, 0.025, 0.195]}>
-          <sphereGeometry args={[0.024, 16, 16]} />
-          <meshStandardMaterial color="#111522" roughness={0.2} />
-        </mesh>
+        {/* Ambient Seasonal Rim Tint */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-20 mix-blend-soft-light"
+          style={{
+            background: `radial-gradient(circle at 50% 15%, ${scene.ambient_light_hex}, transparent 70%)`,
+          }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-trion-midnight/85 via-transparent to-transparent" />
 
-        {/* Glasses accessory if selected */}
-        {character.appearance?.accessory === "minimal_glasses" && (
-          <group position={[0, 0.025, 0.215]}>
-            <mesh position={[-0.075, 0, 0]}>
-              <torusGeometry args={[0.04, 0.006, 8, 24]} />
-              <meshStandardMaterial color="#B9C0CE" metalness={0.8} roughness={0.2} />
-            </mesh>
-            <mesh position={[0.075, 0, 0]}>
-              <torusGeometry args={[0.04, 0.006, 8, 24]} />
-              <meshStandardMaterial color="#B9C0CE" metalness={0.8} roughness={0.2} />
-            </mesh>
-          </group>
-        )}
-
-        {/* Lip-sync Mouth */}
-        <mesh ref={mouthRef} position={[0, -0.075, 0.2]}>
-          <boxGeometry args={[0.07, 0.022, 0.02]} />
-          <meshStandardMaterial color={isMale ? "#9b5a55" : "#b85f67"} roughness={0.4} />
-        </mesh>
-      </group>
-
-      {/* Neck & Torso */}
-      <mesh position={[0, 1.24, 0]}>
-        <cylinderGeometry args={[0.065, 0.075, 0.14, 16]} />
-        <meshStandardMaterial color={skinColor} roughness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.92, 0]} castShadow>
-        <capsuleGeometry args={[isMale ? 0.21 : 0.175, 0.42, 12, 24]} />
-        <meshStandardMaterial color={outfitColor} roughness={0.5} metalness={0.12} />
-      </mesh>
-      {/* Accent Collar / Scarf */}
-      <mesh position={[0, 1.16, 0.02]} rotation={[0.2, 0, 0]}>
-        <torusGeometry args={[0.135, 0.028, 12, 28]} />
-        <meshStandardMaterial color={accentColor} roughness={0.35} metalness={0.35} />
-      </mesh>
-
-      {/* Left Arm */}
-      <group ref={leftArmRef} position={[isMale ? -0.27 : -0.23, 1.11, 0]}>
-        <mesh position={[0, -0.2, 0]} castShadow>
-          <capsuleGeometry args={[0.055, 0.34, 8, 16]} />
-          <meshStandardMaterial color={outfitColor} roughness={0.5} />
-        </mesh>
-        <mesh position={[0, -0.43, 0]}>
-          <sphereGeometry args={[0.052, 16, 16]} />
-          <meshStandardMaterial color={skinColor} roughness={0.55} />
-        </mesh>
-      </group>
-
-      {/* Right Arm */}
-      <group ref={rightArmRef} position={[isMale ? 0.27 : 0.23, 1.11, 0]}>
-        <mesh position={[0, -0.2, 0]} castShadow>
-          <capsuleGeometry args={[0.055, 0.34, 8, 16]} />
-          <meshStandardMaterial color={outfitColor} roughness={0.5} />
-        </mesh>
-        <mesh position={[0, -0.43, 0]}>
-          <sphereGeometry args={[0.052, 16, 16]} />
-          <meshStandardMaterial color={skinColor} roughness={0.55} />
-        </mesh>
-      </group>
-
-      {/* Legs */}
-      <mesh ref={leftLegRef} position={[-0.1, 0.35, 0]} castShadow>
-        <capsuleGeometry args={[0.072, 0.52, 8, 16]} />
-        <meshStandardMaterial color="#161b2c" roughness={0.65} />
-      </mesh>
-      <mesh ref={rightLegRef} position={[0.1, 0.35, 0]} castShadow>
-        <capsuleGeometry args={[0.072, 0.52, 8, 16]} />
-        <meshStandardMaterial color="#161b2c" roughness={0.65} />
-      </mesh>
-
-      {/* Floating Character Nameplate (chat mode) */}
-      {poseMode === "chat" && (
-        <Html position={[0, 1.92, 0]} center distanceFactor={6}>
-          <div
-            className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium backdrop-blur-md transition-all ${
-              runtime.isSpeaking
-                ? "border-trion-pearl/70 bg-trion-deep/90 text-trion-pearl shadow-glow"
-                : runtime.isExcludedInPrivate
-                ? "border-amber-400/50 bg-trion-midnight/85 text-amber-200"
-                : "border-trion-silver/30 bg-trion-midnight/75 text-trion-silver"
-            }`}
-          >
-            <span className="font-semibold text-trion-pearl">{displayName}</span>
-            <span className="mx-1.5 opacity-50">•</span>
-            <span>{statusBadge}</span>
+        {/* Live Lip-Sync Voice Visualizer Bar when Speaking */}
+        {runtime.isSpeaking && (
+          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-1 rounded-2xl border border-trion-pearl/25 bg-trion-midnight/80 px-3 py-1.5 backdrop-blur-md">
+            {[0.6, 1.0, 0.8, 0.95, 0.7].map((mult, idx) => (
+              <span
+                key={idx}
+                className="w-1 rounded-full bg-trion-pearl transition-all duration-75"
+                style={{
+                  height: `${Math.max(4, Math.round(6 + mouthLevel * 16 * mult))}px`,
+                }}
+              />
+            ))}
+            <span className="ml-2 text-[10px] font-medium tracking-wider text-trion-pearl/90 uppercase">
+              {isMale ? "28y Male Voice" : "25y Female Voice"}
+            </span>
           </div>
-        </Html>
-      )}
-    </group>
+        )}
+
+        {/* Private Mode Excluded Overlay */}
+        {runtime.isExcludedInPrivate && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-trion-midnight/55 backdrop-blur-[2px]">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/50 bg-trion-midnight/90 text-amber-200">
+              <VolumeX className="h-5 w-5" />
+            </div>
+            <span className="mt-2 rounded-full bg-trion-midnight/90 px-3 py-1 text-[10px] font-semibold text-amber-200">
+              {statusLabels.earsCovered}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -381,7 +286,6 @@ export function Stage3D({
   scene,
   runtimeByCharId,
   posture,
-  poseMode = "chat",
   lowPower3d = false,
   statusLabels,
 }: Stage3DProps) {
@@ -391,134 +295,59 @@ export function Stage3D({
     setWebglReady(detectWebGLSupport());
   }, []);
 
-  if (!webglReady || lowPower3d) {
-    return (
-      <div
-        className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-3xl border border-trion-silver/20"
-        style={{
-          background: `linear-gradient(180deg, ${scene.sky_top_hex} 0%, ${scene.sky_bottom_hex} 100%)`,
-        }}
-      >
-        <div className="flex w-full max-w-xl items-center justify-around px-6">
-          {characters.map((ch) => {
-            const rt = runtimeByCharId[ch.id] || {
-              cue: "idle_listen",
-              isSpeaking: false,
-              isExcludedInPrivate: false,
-              isAllowedInPrivate: false,
-              visemes: [],
-              speechStartedAt: 0,
-            };
-            const name = ch.custom_name || (ch.gender === "male" ? "Companion 1" : "Companion 2");
-            return (
-              <div
-                key={ch.id}
-                className={`flex flex-col items-center gap-3 transition-all duration-500 ${
-                  rt.isExcludedInPrivate ? "scale-90 opacity-40" : "scale-100 opacity-100"
-                }`}
-              >
-                <div
-                  className={`flex h-28 w-28 items-center justify-center rounded-full border-2 shadow-glow transition-transform ${
-                    rt.isSpeaking ? "scale-110 border-trion-pearl" : "border-trion-silver/40"
-                  }`}
-                  style={{ backgroundColor: ch.appearance?.primary_color || "#252C40" }}
-                >
-                  <span className="text-2xl font-semibold text-trion-pearl">
-                    {name.slice(0, 2).toUpperCase()}
-                  </span>
-                </div>
-                <div className="rounded-full border border-trion-silver/30 bg-trion-midnight/80 px-3 py-1 text-xs text-trion-pearl">
-                  {name} •{" "}
-                  {rt.isExcludedInPrivate
-                    ? statusLabels.earsCovered
-                    : rt.isSpeaking
-                    ? statusLabels.speaking
-                    : statusLabels.listening}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {!webglReady && (
-          <div className="absolute bottom-3 rounded-full bg-trion-midnight/85 px-3 py-1 text-[11px] text-trion-silver">
-            WebGL unavailable — Lightweight 2D companion stage active
-          </div>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div
       className="relative h-full w-full overflow-hidden rounded-3xl border border-trion-silver/20"
       style={{
-        background: `linear-gradient(180deg, ${scene.sky_top_hex} 0%, ${scene.sky_bottom_hex} 100%)`,
+        background: `linear-gradient(180deg, ${scene.sky_top_hex} 0%, ${scene.sky_bottom_hex} 58%, #111522 100%)`,
       }}
     >
-      <Canvas
-        shadows
-        dpr={[1, 1.75]}
-        camera={{
-          position: poseMode === "splash" ? [0, 1.35, 3.1] : [0, 1.45, 3.85],
-          fov: 40,
-        }}
-      >
-        <ambientLight intensity={scene.time_of_day === "night" ? 0.55 : 0.85} color={scene.ambient_light_hex} />
-        <directionalLight
-          position={[3, 5, 4]}
-          intensity={scene.time_of_day === "night" ? 0.9 : 1.45}
-          color={scene.ambient_light_hex}
-          castShadow
-        />
-        <pointLight position={[0, 2.5, -2.5]} intensity={1.2} color="#B9C0CE" />
-
-        <SeasonalParticles particleType={scene.particle_type} lowPower={lowPower3d} />
-
-        {/* Subtle Reflective Studio Platform */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow>
-          <circleGeometry args={[3.4, 48]} />
-          <meshStandardMaterial
-            color="#111522"
-            roughness={0.35}
-            metalness={0.45}
-            transparent
-            opacity={0.72}
-          />
-        </mesh>
-        <ContactShadows position={[0, 0, 0]} opacity={0.45} scale={7} blur={2.2} far={3} />
-
-        <Float speed={poseMode === "splash" ? 0.8 : 0.35} rotationIntensity={0} floatIntensity={0.04}>
-          {characters.map((ch) => (
-            <ProceduralCompanion
-              key={ch.id}
-              character={ch}
-              runtime={
-                runtimeByCharId[ch.id] || {
-                  cue: "idle_listen",
-                  isSpeaking: false,
-                  isExcludedInPrivate: false,
-                  isAllowedInPrivate: false,
-                  visemes: [],
-                  speechStartedAt: 0,
-                }
-              }
-              posture={posture}
-              poseMode={poseMode}
-              statusLabels={statusLabels}
+      {/* Background 3D WebGL Atmosphere + Seasonal Particles */}
+      {webglReady && !lowPower3d && (
+        <div className="pointer-events-none absolute inset-0">
+          <Canvas dpr={[1, 1.5]} camera={{ position: [0, 1.2, 4.2], fov: 42 }}>
+            <ambientLight
+              intensity={scene.time_of_day === "night" ? 0.55 : 0.9}
+              color={scene.ambient_light_hex}
             />
-          ))}
-        </Float>
+            <pointLight position={[0, 2.8, 1.5]} intensity={1.4} color={scene.ambient_light_hex} />
+            <SeasonalParticles particleType={scene.particle_type} lowPower={lowPower3d} />
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.5, 0]}>
+              <circleGeometry args={[3.8, 48]} />
+              <meshStandardMaterial
+                color="#111522"
+                roughness={0.35}
+                metalness={0.5}
+                transparent
+                opacity={0.68}
+              />
+            </mesh>
+          </Canvas>
+        </div>
+      )}
 
-        {poseMode === "chat" && (
-          <OrbitControls
-            enablePan={false}
-            minDistance={2.6}
-            maxDistance={5.8}
-            minPolarAngle={Math.PI / 3.2}
-            maxPolarAngle={Math.PI / 2.05}
+      {/* Foreground Interactive Dual-Companion Studio Portraits */}
+      <div className="relative z-10 flex h-full w-full items-end justify-center gap-3 px-3 pb-14 pt-3 sm:gap-6 sm:px-6">
+        {characters.map((ch) => (
+          <StudioCompanionCard
+            key={ch.id}
+            character={ch}
+            runtime={
+              runtimeByCharId[ch.id] || {
+                cue: "idle_listen",
+                isSpeaking: false,
+                isExcludedInPrivate: false,
+                isAllowedInPrivate: false,
+                visemes: [],
+                speechStartedAt: 0,
+              }
+            }
+            scene={scene}
+            posture={posture}
+            statusLabels={statusLabels}
           />
-        )}
-      </Canvas>
+        ))}
+      </div>
     </div>
   );
 }

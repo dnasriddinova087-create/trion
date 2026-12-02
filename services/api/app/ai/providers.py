@@ -236,6 +236,9 @@ class AIProviderClient:
         lower = user_message.lower()
         seed = int(hashlib.sha256(f"{character_name}:{user_message}:{partner_just_said}".encode()).hexdigest()[:8], 16)
 
+        is_greeting = any(
+            w in lower for w in ["salom", "assalom", "privet", "привет", "hello", "hey", "shunchaki salom"]
+        )
         is_tired = any(w in lower for w in ["charchad", "tired", "устал", "ish ko'p", "og'ir"])
         is_sad = any(w in lower for w in ["xafa", "sad", "груст", "yolg'iz", "tushkun"])
         is_joke_or_fun = mode == "fun" or any(w in lower for w in ["hazil", "joke", "шут", "kul", "o'yin"])
@@ -249,6 +252,16 @@ class AIProviderClient:
                     if gender == "male"
                     else f"Я рядом, можешь говорить открыто. Наш приватный разговор остаётся только между нами и не передаётся {partner_name}."
                 )
+            elif is_greeting:
+                opts_g_m = [
+                    f"Salom! Xush kelibsan — bugun ishlaring va kayfiyating qanday ketyapti?",
+                    f"Assalomu alaykum! Biz {partner_name} bilan shu yerda edik, qaysi mavzuda suhbatlashamiz?",
+                ]
+                opts_g_f = [
+                    f"Salom! Kelganingdan juda xursandman — bugun kun qalay boshlandi?",
+                    f"Salom-salom! Shunchaki hol-ahvol so‘rash uchun kirgan bo‘lsang ham zo‘r, gapirib ber-chi!",
+                ]
+                text = (opts_g_m if gender == "male" else opts_g_f)[seed % 2]
             elif partner_just_said:
                 text = (
                     f"Согласен с {partner_name}, но добавлю от себя: давай разберём это шаг за шагом, без спешки. Что для тебя сейчас важнее всего?"
@@ -284,6 +297,16 @@ class AIProviderClient:
                     if gender == "male"
                     else f"I'm right here with you. Everything in this private space stays strictly between us, completely isolated from {partner_name}."
                 )
+            elif is_greeting:
+                opts_g_m = [
+                    f"Salom! Xush kelibsan — bugun ishlaring va kayfiyating qanday ketyapti?",
+                    f"Assalomu alaykum! Biz {partner_name} bilan shu yerda edik, qaysi mavzuda suhbatlashamiz?",
+                ]
+                opts_g_f = [
+                    f"Salom! Kelganingdan juda xursandman — bugun kun qalay boshlandi?",
+                    f"Salom-salom! Shunchaki hol-ahvol so‘rash uchun kirgan bo‘lsang ham zo‘r, gapirib ber-chi!",
+                ]
+                text = (opts_g_m if gender == "male" else opts_g_f)[seed % 2]
             elif partner_just_said:
                 text = (
                     f"Fair point from {partner_name}, though I'd also ask: what's the one detail we shouldn't overlook here?"
@@ -319,6 +342,16 @@ class AIProviderClient:
                     if gender == "male"
                     else f"Xavotir olma, men shu yerdaman. Bu maxfiy suhbat faqat ikkimiz o‘rtamizda qoladi, {partner_name}ga umuman uzatilmaydi."
                 )
+            elif is_greeting:
+                opts_g_m = [
+                    f"Salom! Xush kelibsan — bugun ishlaring va kayfiyating qanday ketyapti?",
+                    f"Assalomu alaykum! Biz {partner_name} bilan shu yerda edik, qaysi mavzuda suhbatlashamiz?",
+                ]
+                opts_g_f = [
+                    f"Salom! Kelganingdan juda xursandman — bugun kun qalay boshlandi?",
+                    f"Salom-salom! Shunchaki hol-ahvol so‘rash uchun kirgan bo‘lsang ham zo‘r, gapirib ber-chi!",
+                ]
+                text = (opts_g_m if gender == "male" else opts_g_f)[seed % 2]
             elif partner_just_said:
                 text = (
                     f"{partner_name} to‘g‘ri aytdi, lekin men boshqa tomondan ham qarayman: eng muhimi o‘zingni qiynamaslik. Hozir senga nima eng ko‘p yordam beradi?"
