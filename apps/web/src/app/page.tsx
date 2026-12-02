@@ -906,7 +906,7 @@ export default function TrionApp() {
             />
 
             {/* Floating Stage Controls */}
-            <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 rounded-2xl border border-trion-silver/25 bg-trion-midnight/80 p-1 backdrop-blur-md">
                 {(["stand", "sit", "walk"] as const).map((p) => (
                   <button

@@ -327,7 +327,7 @@ export function Stage3D({
       )}
 
       {/* Foreground Interactive Dual-Companion Studio Portraits */}
-      <div className="relative z-10 flex h-full w-full items-end justify-center gap-3 px-3 pb-14 pt-3 sm:gap-6 sm:px-6">
+      <div className="pointer-events-none relative z-10 flex h-full w-full items-end justify-center gap-3 px-3 pb-14 pt-3 sm:gap-6 sm:px-6">
         {characters.map((ch) => (
           <StudioCompanionCard
             key={ch.id}
