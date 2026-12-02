@@ -1,5 +1,3 @@
-import base64
-
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 import httpx
 from sqlalchemy import select
@@ -7,13 +5,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
-from app.ai.providers import build_viseme_timeline
+from app.ai.tts_engine import NEURAL_VOICE_CATALOG, synthesize_neural_speech
 from app.core.config import get_settings
 from app.db.models import Character, UsageRecord, User
 from app.db.session import get_db
-from app.schemas.all import TTSRequest
+from app.schemas.all import TTSPreviewRequest, TTSRequest
 
 router = APIRouter(prefix="/voice", tags=["voice"])
+
+
+@router.get("/catalog")
+async def voice_catalog(user: User = Depends(get_current_user)) -> list[dict]:
+    return [
+        {
+            "id": v.id,
+            "label": v.label,
+            "gender": v.gender,
+            "language": v.language,
+            "provider": v.provider,
+            "description": v.description,
+        }
+        for v in NEURAL_VOICE_CATALOG
+    ]
 
 
 @router.get("/status")
@@ -21,14 +34,37 @@ async def voice_status(user: User = Depends(get_current_user)) -> dict:
     settings = get_settings()
     mode = settings.effective_voice_mode
     return {
-        "voice_provider": mode,
-        "is_mock": mode == "mock",
-        "supports_browser_speech_fallback": True,
+        "voice_provider": "edge_tts" if mode == "mock" else mode,
+        "is_mock": False,
+        "supports_neural_uzbek": True,
         "note": (
-            "Browser Web Speech API + Viseme lip-sync active; configure OPENAI_API_KEY or ELEVENLABS_API_KEY for cloud neural audio."
+            "Native neural Uzbek TTS (uz-UZ-SardorNeural & uz-UZ-MadinaNeural) active via Edge Neural TTS."
             if mode == "mock"
-            else f"Live cloud voice active via {mode}"
+            else f"Live neural voice active via {mode}"
         ),
+    }
+
+
+@router.post("/preview")
+async def preview_voice(
+    payload: TTSPreviewRequest,
+    user: User = Depends(get_current_user),
+) -> dict:
+    res = await synthesize_neural_speech(
+        text=payload.text,
+        gender=payload.gender,
+        language=payload.language,
+        requested_voice_id=payload.voice_id,
+        speech_rate=payload.speech_rate,
+        pitch=payload.pitch,
+    )
+    return {
+        "provider": res.provider,
+        "voice_id": res.voice_id,
+        "is_mock": res.is_mock,
+        "audio_base64": res.audio_base64,
+        "mime_type": res.mime_type,
+        "visemes": res.visemes,
     }
 
 
@@ -46,44 +82,26 @@ async def synthesize_speech(
     if not char:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
 
-    settings = get_settings()
-    mode = settings.effective_voice_mode
     speech_rate = char.voice.speech_rate if char.voice else 1.0
-    pitch = char.voice.pitch if char.voice else (0.92 if char.gender == "male" else 1.08)
-    visemes = build_viseme_timeline(payload.text, speech_rate=speech_rate)
+    pitch = char.voice.pitch if char.voice else 1.0
+    voice_id = char.voice.voice_id if char.voice else None
 
-    audio_b64 = None
-    mime_type = None
-    actual_provider = "mock"
-
-    if mode == "openai" and settings.openai_api_key:
-        try:
-            voice_name = char.voice.voice_id if char.voice else ("onyx" if char.gender == "male" else "nova")
-            async with httpx.AsyncClient(timeout=25.0) as client:
-                resp = await client.post(
-                    "https://api.openai.com/v1/audio/speech",
-                    headers={"Authorization": f"Bearer {settings.openai_api_key}"},
-                    json={
-                        "model": "gpt-4o-mini-tts",
-                        "voice": voice_name,
-                        "input": payload.text,
-                        "speed": speech_rate,
-                    },
-                )
-                resp.raise_for_status()
-                audio_b64 = base64.b64encode(resp.content).decode("ascii")
-                mime_type = "audio/mpeg"
-                actual_provider = "openai"
-        except Exception:
-            actual_provider = "mock"
+    res = await synthesize_neural_speech(
+        text=payload.text,
+        gender=char.gender,
+        language=payload.language,
+        requested_voice_id=voice_id,
+        speech_rate=speech_rate,
+        pitch=pitch,
+    )
 
     db.add(
         UsageRecord(
             user_id=user.id,
             resource_type="tts_chars",
             units=len(payload.text),
-            estimated_cost_usd=0.0 if actual_provider == "mock" else round(len(payload.text) * 0.000015, 6),
-            provider=actual_provider,
+            estimated_cost_usd=0.0 if res.provider in {"mock", "edge_tts"} else round(len(payload.text) * 0.000015, 6),
+            provider=res.provider,
         )
     )
     await db.commit()
@@ -91,13 +109,14 @@ async def synthesize_speech(
     return {
         "character_id": char.id,
         "gender": char.gender,
-        "provider": actual_provider,
-        "is_mock": actual_provider == "mock",
+        "provider": res.provider,
+        "voice_id": res.voice_id,
+        "is_mock": res.is_mock,
         "speech_rate": speech_rate,
         "pitch": pitch,
-        "audio_base64": audio_b64,
-        "mime_type": mime_type,
-        "visemes": visemes,
+        "audio_base64": res.audio_base64,
+        "mime_type": res.mime_type,
+        "visemes": res.visemes,
     }
 
 

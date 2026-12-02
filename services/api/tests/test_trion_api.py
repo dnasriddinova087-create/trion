@@ -210,7 +210,15 @@ async def test_full_user_flow_characters_orchestrator_and_private_isolation():
         )
         assert bad_outfit.status_code == 400
 
-        # 10. Regular user blocked from Admin Panel
+        # 10. Neural voice catalog & choreography metadata check
+        vcat = await client.get("/api/v1/voice/catalog", headers=headers)
+        assert vcat.status_code == 200
+        voice_ids = {v["id"] for v in vcat.json()}
+        assert "uz-UZ-SardorNeural" in voice_ids
+        assert "uz-UZ-MadinaNeural" in voice_ids
+        assert "emotion" in t1 and "body_action" in t1 and "gaze_target" in t1
+
+        # 11. Regular user blocked from Admin Panel
         forbidden_admin = await client.get("/api/v1/admin/overview", headers=headers)
         assert forbidden_admin.status_code == 403
 

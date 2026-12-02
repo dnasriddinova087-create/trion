@@ -37,9 +37,11 @@ const Stage3D = dynamic(() => import("@/components/Stage3D").then((m) => m.Stage
 });
 import { animationManager } from "@/lib/animationStateManager";
 import { generateBrowserLiveOrSmartReply } from "@/lib/companionBrain";
+import { planFrontendChoreography } from "@/lib/emotionEngine";
 import {
   FALLBACK_OUTFITS,
   FALLBACK_SCENES,
+  getApiBaseUrl,
   trionApi,
 } from "@/lib/api";
 import { TRANSLATIONS } from "@/lib/i18n";
@@ -48,10 +50,13 @@ import type {
   CharacterProfile,
   ChatMessageItem,
   ConversationMode,
+  EmotionState,
   EnvironmentScene,
+  GazeTarget,
   LanguageCode,
   MemoryItem,
   OutfitOption,
+  StageViewMode,
   ThemeMode,
   UserSessionData,
   VisemeFrame,
@@ -77,7 +82,16 @@ const DEMO_CHARACTERS: CharacterProfile[] = [
       assertiveness: 0.65,
       traits: ["calm", "logical", "witty"],
     },
-    voice: { provider: "mock", voice_id: "onyx", speech_rate: 0.96, pitch: 0.85, pause_ms: 230 },
+    voice: {
+      provider: "edge_tts",
+      voice_id: "uz-UZ-SardorNeural",
+      speech_rate: 0.98,
+      pitch: 0.96,
+      pause_ms: 220,
+      volume: 1.0,
+      intonation: "warm",
+      voice_language: "uz",
+    },
     appearance: {
       outfit_code: "navy_tailored",
       primary_color: "#252C40",
@@ -102,7 +116,16 @@ const DEMO_CHARACTERS: CharacterProfile[] = [
       assertiveness: 0.62,
       traits: ["warm", "curious", "cheerful"],
     },
-    voice: { provider: "mock", voice_id: "nova", speech_rate: 1.03, pitch: 1.15, pause_ms: 190 },
+    voice: {
+      provider: "edge_tts",
+      voice_id: "uz-UZ-MadinaNeural",
+      speech_rate: 1.02,
+      pitch: 1.04,
+      pause_ms: 190,
+      volume: 1.0,
+      intonation: "warm",
+      voice_language: "uz",
+    },
     appearance: {
       outfit_code: "pearl_jacket_female",
       primary_color: "#2E3752",
@@ -139,11 +162,14 @@ export default function TrionApp() {
 
   const [geminiKey, setGeminiKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
+  const [elevenLabsKey, setElevenLabsKey] = useState("");
+  const [backendUrl, setBackendUrl] = useState("");
   const usedOutputsRef = useRef<Set<string>>(new Set());
 
   const [showNamingModal, setShowNamingModal] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(null);
   const [posture, setPosture] = useState<"stand" | "sit" | "walk">("stand");
+  const [stageViewMode, setStageViewMode] = useState<StageViewMode>("rig3d");
   const [lowPower3d, setLowPower3d] = useState(false);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [voiceAutoplay, setVoiceAutoplay] = useState(true);
@@ -164,11 +190,15 @@ export default function TrionApp() {
       string,
       {
         cue: AnimationCue;
+        emotion?: EmotionState | string;
+        gazeTarget?: GazeTarget;
         isSpeaking: boolean;
         isExcludedInPrivate: boolean;
         isAllowedInPrivate: boolean;
         visemes: VisemeFrame[];
         speechStartedAt: number;
+        targetPos?: [number, number];
+        isSeated?: boolean;
       }
     >
   >({});
@@ -270,8 +300,12 @@ export default function TrionApp() {
     if (typeof window !== "undefined") {
       const gKey = localStorage.getItem("trion_byok_gemini") || "";
       const oKey = localStorage.getItem("trion_byok_openai") || "";
+      const elKey = localStorage.getItem("trion_byok_elevenlabs") || "";
+      const bUrl = localStorage.getItem("trion_api_url") || getApiBaseUrl();
       setGeminiKey(gKey);
       setOpenaiKey(oKey);
+      setElevenLabsKey(elKey);
+      setBackendUrl(bUrl);
       if (gKey || oKey) {
         setAiIsMock(false);
         setAiProviderName(gKey ? "gemini-byok" : "openai-byok");
@@ -331,6 +365,9 @@ export default function TrionApp() {
       character_id: string;
       gender: "male" | "female";
       content: string;
+      emotion?: string;
+      gaze_target?: GazeTarget;
+      locomotion_goal?: string;
       animation_cue: AnimationCue;
       partner_reaction_cue?: AnimationCue;
       visemes: VisemeFrame[];
@@ -339,6 +376,10 @@ export default function TrionApp() {
       const partner = characters.find((c) => c.id !== turn.character_id);
       const safeCue = animationManager.pickNonRepeatingCue(turn.character_id, turn.animation_cue);
 
+      if (turn.locomotion_goal === "sit_bench") setPosture("sit");
+      else if (turn.locomotion_goal === "stand_default") setPosture("stand");
+
+      const voiceLang = char?.voice.voice_language || language;
       let audioBase64: string | null = null;
       let mimeType: string | null = null;
       if (voiceAutoplay && token && !isDemoMode) {
@@ -346,12 +387,12 @@ export default function TrionApp() {
           const tts = await trionApi.synthesizeTTS(token, {
             character_id: turn.character_id,
             text: turn.content,
-            language,
+            language: voiceLang,
           });
           audioBase64 = tts.audio_base64;
           mimeType = tts.mime_type;
         } catch {
-          // Browser Web Speech fallback handles playback cleanly
+          // Falls back cleanly to direct OpenAI/ElevenLabs or browser SpeechSynthesis
         }
       }
 
@@ -364,6 +405,8 @@ export default function TrionApp() {
               isAllowedInPrivate: false,
             }),
             cue: safeCue,
+            emotion: turn.emotion || "calm",
+            gazeTarget: turn.gaze_target || "user",
             isSpeaking: false,
             visemes: turn.visemes,
             speechStartedAt: 0,
@@ -376,11 +419,15 @@ export default function TrionApp() {
         characterId: turn.character_id,
         gender: turn.gender,
         text: turn.content,
-        language,
+        language: voiceLang,
+        voiceId: char?.voice.voice_id,
         rate: char?.voice.speech_rate || 1.0,
-        pitch: char?.voice.pitch || (turn.gender === "male" ? 0.92 : 1.08),
+        pitch: char?.voice.pitch || (turn.gender === "male" ? 0.96 : 1.04),
+        volume: char?.voice.volume ?? 1.0,
         audioBase64,
         mimeType,
+        openaiKey,
+        elevenLabsKey,
         visemes: turn.visemes,
         onStart: () => {
           setRuntimeByCharId((prev) => ({
@@ -391,6 +438,8 @@ export default function TrionApp() {
                 isAllowedInPrivate: false,
               }),
               cue: safeCue,
+              emotion: turn.emotion || "calm",
+              gazeTarget: turn.gaze_target || "user",
               isSpeaking: true,
               visemes: turn.visemes,
               speechStartedAt: performance.now(),
@@ -405,6 +454,7 @@ export default function TrionApp() {
                       speechStartedAt: 0,
                     }),
                     cue: turn.partner_reaction_cue || "nod_listen",
+                    gazeTarget: "partner",
                     isSpeaking: false,
                   },
                 }
@@ -419,7 +469,9 @@ export default function TrionApp() {
                 isExcludedInPrivate: false,
                 isAllowedInPrivate: false,
               }),
-              cue: "idle_listen",
+              cue: "breathe_calm",
+              emotion: "calm",
+              gazeTarget: "user",
               isSpeaking: false,
               visemes: [],
               speechStartedAt: 0,
@@ -428,7 +480,7 @@ export default function TrionApp() {
         },
       });
     },
-    [characters, isDemoMode, language, privateExcludedCharId, token, voiceAutoplay]
+    [characters, elevenLabsKey, isDemoMode, language, openaiKey, privateExcludedCharId, token, voiceAutoplay]
   );
 
   const startPrivateSessionWith = async (allowedCharId: string) => {
@@ -576,7 +628,15 @@ export default function TrionApp() {
           openaiKey,
         });
 
-        for (const dt of turns) {
+        for (let idx = 0; idx < turns.length; idx += 1) {
+          const dt = turns[idx];
+          const choreo = planFrontendChoreography({
+            userText: text,
+            replyText: dt.content,
+            mode: currentlyPrivate ? "private" : mode,
+            gender: dt.gender,
+            isSecondTurn: idx > 0,
+          });
           setAiIsMock(dt.is_mock);
           setAiProviderName(dt.provider);
           appendMessage(
@@ -586,14 +646,22 @@ export default function TrionApp() {
               character_id: dt.character_id,
               speaker_name: dt.speaker_name,
               content: dt.content,
-              emotion: dt.emotion,
-              animation_cue: dt.animation_cue,
-              partner_reaction_cue: dt.partner_reaction_cue,
+              emotion: choreo.emotion,
+              animation_cue: choreo.bodyAction,
+              partner_reaction_cue: choreo.partnerReaction,
               is_mock: dt.is_mock,
             } as ChatMessageItem,
             currentlyPrivate
           );
-          await enqueueSpeechForTurn({ ...dt, visemes: [] });
+          await enqueueSpeechForTurn({
+            ...dt,
+            emotion: choreo.emotion,
+            gaze_target: choreo.gazeTarget,
+            locomotion_goal: choreo.locomotionGoal,
+            animation_cue: choreo.bodyAction,
+            partner_reaction_cue: choreo.partnerReaction,
+            visemes: [],
+          });
         }
         return;
       }
@@ -700,6 +768,9 @@ export default function TrionApp() {
           character_id: turn.character_id,
           gender: turn.gender,
           content: turn.content,
+          emotion: turn.emotion,
+          gaze_target: turn.gaze_target as GazeTarget,
+          locomotion_goal: turn.locomotion_goal,
           animation_cue: turn.animation_cue as AnimationCue,
           partner_reaction_cue: turn.partner_reaction_cue as AnimationCue,
           visemes: turn.visemes,
@@ -896,7 +967,7 @@ export default function TrionApp() {
               scene={activeScene}
               runtimeByCharId={runtimeByCharId}
               posture={posture}
-              poseMode="chat"
+              stageViewMode={stageViewMode}
               lowPower3d={lowPower3d}
               statusLabels={{
                 listening: t.listeningStatus,
@@ -905,9 +976,35 @@ export default function TrionApp() {
               }}
             />
 
+            {/* Top-Right Stage View Switcher (3D Skeletal Rig vs Studio Portrait) */}
+            <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-2xl border border-trion-silver/25 bg-trion-midnight/80 p-1 backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => setStageViewMode("rig3d")}
+                className={`rounded-xl px-2.5 py-1 text-[11px] font-medium ${
+                  stageViewMode === "rig3d"
+                    ? "bg-trion-pearl text-trion-midnight"
+                    : "text-trion-silver hover:text-trion-pearl"
+                }`}
+              >
+                3D Rig
+              </button>
+              <button
+                type="button"
+                onClick={() => setStageViewMode("portrait")}
+                className={`rounded-xl px-2.5 py-1 text-[11px] font-medium ${
+                  stageViewMode === "portrait"
+                    ? "bg-trion-pearl text-trion-midnight"
+                    : "text-trion-silver hover:text-trion-pearl"
+                }`}
+              >
+                Studio Portrait
+              </button>
+            </div>
+
             {/* Floating Stage Controls */}
             <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 rounded-2xl border border-trion-silver/25 bg-trion-midnight/80 p-1 backdrop-blur-md">
+              <div className="flex items-center gap-1 rounded-2xl border border-trion-silver/25 bg-trion-midnight/80 p-1 backdrop-blur-md">
                 {(["stand", "sit", "walk"] as const).map((p) => (
                   <button
                     key={p}
@@ -922,6 +1019,43 @@ export default function TrionApp() {
                     {p}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPosture("stand");
+                    setRuntimeByCharId((prev) => {
+                      const next = { ...prev };
+                      for (const ch of characters) {
+                        next[ch.id] = {
+                          ...(next[ch.id] || {
+                            isSpeaking: false,
+                            isExcludedInPrivate: false,
+                            isAllowedInPrivate: false,
+                            visemes: [],
+                            speechStartedAt: 0,
+                          }),
+                          cue: "jump_joy",
+                          emotion: "happy",
+                        };
+                      }
+                      return next;
+                    });
+                    setTimeout(() => {
+                      setRuntimeByCharId((prev) => {
+                        const next = { ...prev };
+                        for (const ch of characters) {
+                          if (next[ch.id]?.cue === "jump_joy") {
+                            next[ch.id] = { ...next[ch.id], cue: "breathe_calm", emotion: "calm" };
+                          }
+                        }
+                        return next;
+                      });
+                    }, 2200);
+                  }}
+                  className="rounded-xl px-2.5 py-1 text-[11px] font-medium text-trion-silver hover:text-trion-pearl"
+                >
+                  Jump
+                </button>
               </div>
 
               <div className="flex items-center gap-2">
@@ -1297,11 +1431,18 @@ export default function TrionApp() {
         }}
         geminiKey={geminiKey}
         openaiKey={openaiKey}
-        onSaveApiKeys={(gKey, oKey) => {
+        elevenLabsKey={elevenLabsKey}
+        backendUrl={backendUrl}
+        onSaveApiKeys={(gKey, oKey, elKey, bUrl) => {
           setGeminiKey(gKey);
           setOpenaiKey(oKey);
+          setElevenLabsKey(elKey);
+          setBackendUrl(bUrl);
           localStorage.setItem("trion_byok_gemini", gKey);
           localStorage.setItem("trion_byok_openai", oKey);
+          localStorage.setItem("trion_byok_elevenlabs", elKey);
+          if (bUrl) localStorage.setItem("trion_api_url", bUrl);
+          else localStorage.removeItem("trion_api_url");
           if (gKey || oKey) {
             setAiIsMock(false);
             setAiProviderName(gKey ? "gemini-byok" : "openai-byok");
@@ -1309,6 +1450,96 @@ export default function TrionApp() {
             setAiIsMock(true);
             setAiProviderName("trion-local-brain");
           }
+        }}
+        onUpdateVoice={async (charId, patch) => {
+          setCharacters((prev) =>
+            prev.map((c) => (c.id === charId ? { ...c, voice: { ...c.voice, ...patch } } : c))
+          );
+          if (token && !isDemoMode) {
+            await trionApi.updateVoice(token, charId, patch).catch(() => null);
+          }
+        }}
+        onResetVoices={async () => {
+          setCharacters((prev) =>
+            prev.map((c) => {
+              const defVoice =
+                c.gender === "male"
+                  ? {
+                      provider: "edge_tts",
+                      voice_id: "uz-UZ-SardorNeural",
+                      speech_rate: 0.98,
+                      pitch: 0.96,
+                      pause_ms: 220,
+                      volume: 1.0,
+                      intonation: "warm" as const,
+                      voice_language: "uz" as const,
+                    }
+                  : {
+                      provider: "edge_tts",
+                      voice_id: "uz-UZ-MadinaNeural",
+                      speech_rate: 1.02,
+                      pitch: 1.04,
+                      pause_ms: 190,
+                      volume: 1.0,
+                      intonation: "warm" as const,
+                      voice_language: "uz" as const,
+                    };
+              return { ...c, voice: defVoice };
+            })
+          );
+        }}
+        onPreviewVoice={async (char) => {
+          const lang = char.voice.voice_language || language;
+          const sampleText =
+            lang === "ru"
+              ? `Привет! Меня зовут ${char.custom_name || (char.gender === "male" ? "Дониёр" : "Лайло")}. Рад пообщаться с тобой!`
+              : lang === "en"
+              ? `Hello! I'm ${char.custom_name || (char.gender === "male" ? "Doniyor" : "Laylo")}. Ready to talk with you!`
+              : `Assalomu alaykum! Mening ismim ${char.custom_name || (char.gender === "male" ? "Doniyor" : "Laylo")}. O‘zbek tilida ravon va tabiiy gaplashishga tayyorman!`;
+          let audioBase64: string | null = null;
+          let mimeType: string | null = null;
+          if (token && !isDemoMode) {
+            try {
+              const res = await trionApi.previewVoice(token, {
+                voice_id: char.voice.voice_id,
+                gender: char.gender,
+                language: lang,
+                text: sampleText,
+                speech_rate: char.voice.speech_rate,
+                pitch: char.voice.pitch,
+              });
+              audioBase64 = res.audio_base64;
+              mimeType = res.mime_type;
+            } catch {
+              // falls back cleanly
+            }
+          }
+          await voiceQueue.speakSample({
+            gender: char.gender,
+            language: lang,
+            voiceId: char.voice.voice_id,
+            text: sampleText,
+            rate: char.voice.speech_rate,
+            pitch: char.voice.pitch,
+            volume: char.voice.volume ?? 1.0,
+            audioBase64,
+            mimeType,
+            openaiKey,
+            elevenLabsKey,
+          });
+        }}
+        onUpdateGlbModel={(charId, url) => {
+          setCharacters((prev) =>
+            prev.map((c) =>
+              c.id === charId
+                ? {
+                    ...c,
+                    model_asset_url:
+                      url || (c.gender === "male" ? "/models/trion-male-rig" : "/models/trion-female-rig"),
+                  }
+                : c
+            )
+          );
         }}
       />
     </div>

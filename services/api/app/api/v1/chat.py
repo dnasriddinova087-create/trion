@@ -246,14 +246,15 @@ async def send_chat_turn(
     for item in orchestrated:
         char: Character = item["character"]
         reply = item["reply"]
+        choreo = item["choreography"]
         msg = Message(
             conversation_id=conv.id,
             sender_type="character",
             character_id=char.id,
             speaker_name=item["speaker_name"],
             content=reply.text,
-            emotion=reply.emotion,
-            animation_cue=reply.animation_cue,
+            emotion=choreo.emotion,
+            animation_cue=choreo.body_action,
             reply_to_id=user_msg.id,
         )
         db.add(msg)
@@ -275,9 +276,14 @@ async def send_chat_turn(
                 speaker_name=item["speaker_name"],
                 gender=char.gender,
                 content=reply.text,
-                emotion=reply.emotion,
-                animation_cue=reply.animation_cue,
-                partner_reaction_cue=reply.partner_reaction_cue,
+                emotion=choreo.emotion,
+                facial_expression=choreo.facial_expression,
+                body_action=choreo.body_action,
+                gaze_target=choreo.gaze_target,
+                duration_ms=choreo.duration_ms,
+                locomotion_goal=choreo.locomotion_goal,
+                animation_cue=choreo.body_action,
+                partner_reaction_cue=choreo.partner_reaction,
                 delay_ms=item["delay_ms"],
                 visemes=item["visemes"],
                 ai_provider=reply.provider,

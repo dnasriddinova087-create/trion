@@ -13,9 +13,12 @@ import {
   Sliders,
   Volume2,
   KeyRound,
+  RotateCcw,
+  Play,
+  Box,
 } from "lucide-react";
 import { TRANSLATIONS } from "@/lib/i18n";
-import { voiceQueue } from "@/lib/voiceQueue";
+import { NEURAL_VOICE_OPTIONS, voiceQueue } from "@/lib/voiceQueue";
 import type {
   CharacterProfile,
   EnvironmentScene,
@@ -97,7 +100,13 @@ interface SideDrawersProps {
   onLogout: () => void;
   geminiKey: string;
   openaiKey: string;
-  onSaveApiKeys: (geminiKey: string, openaiKey: string) => void;
+  elevenLabsKey: string;
+  backendUrl: string;
+  onSaveApiKeys: (geminiKey: string, openaiKey: string, elevenLabsKey: string, backendUrl: string) => void;
+  onUpdateVoice: (characterId: string, patch: Partial<CharacterProfile["voice"]>) => void;
+  onResetVoices: () => void;
+  onPreviewVoice: (char: CharacterProfile) => Promise<void>;
+  onUpdateGlbModel: (characterId: string, url: string) => void;
 }
 
 export function SideDrawers(props: SideDrawersProps) {
@@ -106,8 +115,12 @@ export function SideDrawers(props: SideDrawersProps) {
   const [newMemCat, setNewMemCat] = useState<MemoryItem["category"]>("preference");
   const [newMemText, setNewMemText] = useState("");
   const [selectedCharIdx, setSelectedCharIdx] = useState(0);
+  const [voiceCharIdx, setVoiceCharIdx] = useState(0);
   const [gemInput, setGemInput] = useState(props.geminiKey);
   const [oaiInput, setOaiInput] = useState(props.openaiKey);
+  const [elInput, setElInput] = useState(props.elevenLabsKey);
+  const [apiInput, setApiInput] = useState(props.backendUrl);
+  const [glbInput, setGlbInput] = useState("");
 
   if (!activeTab) return null;
 
@@ -299,6 +312,32 @@ export function SideDrawers(props: SideDrawersProps) {
                   </label>
                 ))}
               </div>
+
+              <div className="space-y-2 rounded-2xl border border-trion-silver/15 bg-trion-deep/30 p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-trion-silver">
+                  <Box className="h-3.5 w-3.5" />
+                  <span>Custom Rigged .GLB Avatar URL</span>
+                </div>
+                <p className="text-[11px] text-trion-silver/70">
+                  Agar tayyor rigged .glb / .gltf modelingiz bo‘lsa (masalan /models/doniyor.glb), URL kiriting — AnimationMixer va morphTarget blendshaplari avtomatik ulanadi.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={glbInput}
+                    onChange={(e) => setGlbInput(e.target.value)}
+                    placeholder={selectedChar.model_asset_url}
+                    className="flex-1 rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-1.5 text-xs text-trion-pearl outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => props.onUpdateGlbModel(selectedChar.id, glbInput.trim())}
+                    className="rounded-xl bg-trion-pearl px-3 py-1.5 text-xs font-semibold text-trion-midnight"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -434,57 +473,194 @@ export function SideDrawers(props: SideDrawersProps) {
                 <span className="font-semibold">{props.voiceAutoplay ? "ON" : "OFF"}</span>
               </button>
 
-              <div className="space-y-2 rounded-2xl border border-trion-silver/20 bg-trion-deep/30 p-3.5">
-                <div className="flex items-center gap-1.5 font-semibold text-trion-silver">
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>Voice Test (28y Male / 25y Female)</span>
+              <div className="space-y-3 rounded-2xl border border-trion-silver/20 bg-trion-deep/30 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-semibold text-trion-silver">
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span>Ovoz Sozlamalari (Voice Studio)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={props.onResetVoices}
+                    className="inline-flex items-center gap-1 rounded-lg border border-trion-silver/25 px-2 py-1 text-[10px] text-trion-silver hover:text-trion-pearl"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Standart</span>
+                  </button>
                 </div>
+
+                {/* Companion selector */}
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      voiceQueue.speakSample(
-                        "male",
-                        language,
-                        language === "ru"
-                          ? "Привет! Я твой 28-летний ИИ-друг."
-                          : language === "en"
-                          ? "Hey, I am your twenty eight year old male AI companion."
-                          : "Salom! Men sening 28 yoshli erkak sun'iy intellekt do'stingman."
-                      )
-                    }
-                    className="rounded-xl border border-trion-silver/25 bg-trion-midnight py-2 text-[11px] font-medium text-trion-pearl hover:border-trion-pearl"
-                  >
-                    Test Male (28y)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      voiceQueue.speakSample(
-                        "female",
-                        language,
-                        language === "ru"
-                          ? "Привет! Я твоя 25-летняя ИИ-подруга."
-                          : language === "en"
-                          ? "Hi there! I am your twenty five year old female AI companion."
-                          : "Salom! Men sening 25 yoshli qiz sun'iy intellekt do'stingman."
-                      )
-                    }
-                    className="rounded-xl border border-trion-silver/25 bg-trion-midnight py-2 text-[11px] font-medium text-trion-pearl hover:border-trion-pearl"
-                  >
-                    Test Female (25y)
-                  </button>
+                  {props.characters.map((ch, idx) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setVoiceCharIdx(idx)}
+                      className={`rounded-xl border py-2 text-[11px] font-semibold ${
+                        idx === voiceCharIdx
+                          ? "border-trion-pearl bg-trion-pearl text-trion-midnight"
+                          : "border-trion-silver/25 text-trion-silver"
+                      }`}
+                    >
+                      {ch.custom_name || (ch.gender === "male" ? "Doniyor (Erkak)" : "Laylo (Ayol)")}
+                    </button>
+                  ))}
                 </div>
+
+                {(() => {
+                  const vc = props.characters[voiceCharIdx] || props.characters[0];
+                  if (!vc) return null;
+                  const matchingVoices = NEURAL_VOICE_OPTIONS.filter((v) => v.gender === vc.gender);
+                  return (
+                    <div className="space-y-2.5">
+                      <div>
+                        <div className="mb-1 text-[11px] text-trion-silver">Neural Ovoz Tanlovi</div>
+                        <select
+                          value={vc.voice.voice_id}
+                          onChange={(e) =>
+                            props.onUpdateVoice(vc.id, {
+                              voice_id: e.target.value,
+                              provider: "edge_tts",
+                            })
+                          }
+                          className="w-full rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-2 text-xs text-trion-pearl"
+                        >
+                          {matchingVoices.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(["uz", "ru", "en"] as LanguageCode[]).map((vl) => (
+                          <button
+                            key={vl}
+                            type="button"
+                            onClick={() => {
+                              const autoVoice =
+                                NEURAL_VOICE_OPTIONS.find(
+                                  (v) => v.gender === vc.gender && v.language === vl
+                                )?.id || vc.voice.voice_id;
+                              props.onUpdateVoice(vc.id, {
+                                voice_language: vl,
+                                voice_id: autoVoice,
+                              });
+                            }}
+                            className={`rounded-lg border py-1 text-[10px] font-semibold uppercase ${
+                              (vc.voice.voice_language || language) === vl
+                                ? "border-trion-pearl bg-trion-deep text-trion-pearl"
+                                : "border-trion-silver/20 text-trion-silver"
+                            }`}
+                          >
+                            Ovoz: {vl}
+                          </button>
+                        ))}
+                      </div>
+
+                      <label className="block text-[11px] text-trion-silver">
+                        <div className="mb-1 flex justify-between">
+                          <span>Tezlik (0.8x – 1.2x)</span>
+                          <span>{vc.voice.speech_rate.toFixed(2)}x</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.8}
+                          max={1.2}
+                          step={0.02}
+                          value={vc.voice.speech_rate}
+                          onChange={(e) =>
+                            props.onUpdateVoice(vc.id, { speech_rate: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-trion-silver"
+                        />
+                      </label>
+
+                      <label className="block text-[11px] text-trion-silver">
+                        <div className="mb-1 flex justify-between">
+                          <span>Tembr / Pitch</span>
+                          <span>{vc.voice.pitch.toFixed(2)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.85}
+                          max={1.15}
+                          step={0.01}
+                          value={vc.voice.pitch}
+                          onChange={(e) =>
+                            props.onUpdateVoice(vc.id, { pitch: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-trion-silver"
+                        />
+                      </label>
+
+                      <label className="block text-[11px] text-trion-silver">
+                        <div className="mb-1 flex justify-between">
+                          <span>Ovoz balandligi</span>
+                          <span>{Math.round((vc.voice.volume ?? 1) * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1.0}
+                          step={0.05}
+                          value={vc.voice.volume ?? 1.0}
+                          onChange={(e) =>
+                            props.onUpdateVoice(vc.id, { volume: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-trion-silver"
+                        />
+                      </label>
+
+                      <div>
+                        <div className="mb-1 text-[11px] text-trion-silver">Gapirish ohangi</div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {(["calm", "warm", "expressive", "serious"] as const).map((tone) => (
+                            <button
+                              key={tone}
+                              type="button"
+                              onClick={() => props.onUpdateVoice(vc.id, { intonation: tone })}
+                              className={`rounded-lg border py-1 text-[10px] capitalize ${
+                                (vc.voice.intonation || "warm") === tone
+                                  ? "border-trion-pearl bg-trion-deep text-trion-pearl"
+                                  : "border-trion-silver/20 text-trion-silver"
+                              }`}
+                            >
+                              {tone}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => props.onPreviewVoice(vc)}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-trion-pearl py-2 text-xs font-semibold text-trion-midnight hover:bg-white"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>Ovoz namunasini eshitish</span>
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="space-y-2.5 rounded-2xl border border-trion-silver/20 bg-trion-deep/30 p-3.5">
                 <div className="flex items-center gap-1.5 font-semibold text-trion-silver">
                   <KeyRound className="h-3.5 w-3.5" />
-                  <span>Live AI API Key (Browser Local)</span>
+                  <span>Backend Server & Live AI / TTS API</span>
                 </div>
                 <p className="text-[11px] text-trion-silver/70">
-                  Gemini yoki OpenAI API kalitini kiritsangiz, qahramonlar to‘liq real LLM bilan jonli javob beradi (kalit faqat brauzeringizda saqlanadi).
+                  Tabiiy o‘zbek neural ovozi (SardorNeural / MadinaNeural) uchun FastAPI backend URL ni ulang yoki ElevenLabs / OpenAI / Gemini kalitingizni kiriting.
                 </p>
+                <input
+                  type="text"
+                  value={apiInput}
+                  onChange={(e) => setApiInput(e.target.value)}
+                  placeholder="Backend Server URL (masalan https://trion-api.onrender.com)"
+                  className="w-full rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-2 text-xs text-trion-pearl outline-none"
+                />
                 <input
                   type="password"
                   value={gemInput}
@@ -499,12 +675,26 @@ export function SideDrawers(props: SideDrawersProps) {
                   placeholder="OpenAI API Key (sk-...)"
                   className="w-full rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-2 text-xs text-trion-pearl outline-none"
                 />
+                <input
+                  type="password"
+                  value={elInput}
+                  onChange={(e) => setElInput(e.target.value)}
+                  placeholder="ElevenLabs API Key (ixtiyoriy)"
+                  className="w-full rounded-xl border border-trion-silver/25 bg-trion-midnight px-3 py-2 text-xs text-trion-pearl outline-none"
+                />
                 <button
                   type="button"
-                  onClick={() => props.onSaveApiKeys(gemInput.trim(), oaiInput.trim())}
+                  onClick={() =>
+                    props.onSaveApiKeys(
+                      gemInput.trim(),
+                      oaiInput.trim(),
+                      elInput.trim(),
+                      apiInput.trim()
+                    )
+                  }
                   className="w-full rounded-xl bg-trion-pearl py-2 text-xs font-semibold text-trion-midnight"
                 >
-                  Save API Key
+                  Save Server & API Keys
                 </button>
               </div>
 

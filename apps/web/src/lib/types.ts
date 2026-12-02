@@ -2,15 +2,35 @@ export type LanguageCode = "uz" | "ru" | "en";
 export type ThemeMode = "dark" | "light";
 export type ConversationMode = "friends" | "private" | "learning" | "fun" | "deep_talk" | "free";
 
+export type EmotionState =
+  | "happy"
+  | "laugh"
+  | "sad"
+  | "surprised"
+  | "serious"
+  | "thinking"
+  | "shy"
+  | "excited"
+  | "calm";
+
 export type AnimationCue =
   | "idle_listen"
   | "nod_listen"
   | "speak_warm"
   | "laugh"
+  | "laugh_shoulders"
   | "curious_tilt"
   | "think_serious"
+  | "hand_chin_think"
   | "surprise"
+  | "hands_up_surprise"
   | "empathetic_sad"
+  | "bow_quiet"
+  | "shy_glance"
+  | "jump_joy"
+  | "expressive_gesture"
+  | "breathe_calm"
+  | "stand_upright"
   | "wave_goodbye"
   | "look_at_partner"
   | "cover_ears"
@@ -18,6 +38,10 @@ export type AnimationCue =
   | "stand_ready"
   | "walk_step"
   | "lean_listen";
+
+export type GazeTarget = "user" | "partner" | "away" | "down";
+export type LocomotionGoal = "keep" | "sit_bench" | "stand_default" | "near_partner" | "jump_center";
+export type StageViewMode = "rig3d" | "portrait";
 
 export interface VisemeFrame {
   t_ms: number;
@@ -47,6 +71,9 @@ export interface CharacterProfile {
     speech_rate: number;
     pitch: number;
     pause_ms: number;
+    volume?: number;
+    intonation?: "calm" | "warm" | "expressive" | "serious";
+    voice_language?: LanguageCode;
   };
   appearance: {
     outfit_code: string;

@@ -90,9 +90,10 @@ class CharacterPersonalityUpdate(BaseModel):
 
 
 class CharacterVoiceUpdate(BaseModel):
+    provider: Optional[str] = Field(default=None, max_length=32)
     voice_id: Optional[str] = Field(default=None, min_length=2, max_length=64)
-    speech_rate: Optional[float] = Field(default=None, ge=0.6, le=1.5)
-    pitch: Optional[float] = Field(default=None, ge=0.7, le=1.3)
+    speech_rate: Optional[float] = Field(default=None, ge=0.8, le=1.2)
+    pitch: Optional[float] = Field(default=None, ge=0.8, le=1.2)
     pause_ms: Optional[int] = Field(default=None, ge=0, le=1000)
 
 
@@ -145,6 +146,15 @@ class TTSRequest(BaseModel):
     language: LanguageCode = "uz"
 
 
+class TTSPreviewRequest(BaseModel):
+    voice_id: str = Field(min_length=2, max_length=64)
+    gender: Literal["male", "female"] = "male"
+    language: LanguageCode = "uz"
+    text: str = Field(min_length=1, max_length=300)
+    speech_rate: float = Field(default=1.0, ge=0.8, le=1.2)
+    pitch: float = Field(default=1.0, ge=0.8, le=1.2)
+
+
 class AdminUserStatusUpdate(BaseModel):
     is_active: bool
 
@@ -176,6 +186,11 @@ class CompanionTurnOut(BaseModel):
     gender: str
     content: str
     emotion: str
+    facial_expression: str = "soft_smile"
+    body_action: str = "breathe_calm"
+    gaze_target: str = "user"
+    duration_ms: int = 2200
+    locomotion_goal: str = "keep"
     animation_cue: str
     partner_reaction_cue: str
     delay_ms: int

@@ -13,6 +13,10 @@ const API_BASE =
   "http://localhost:8000";
 
 export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const custom = localStorage.getItem("trion_api_url");
+    if (custom && custom.trim()) return custom.trim().replace(/\/$/, "");
+  }
   return API_BASE.replace(/\/$/, "");
 }
 
@@ -189,6 +193,11 @@ export const trionApi = {
         gender: "male" | "female";
         content: string;
         emotion: string;
+        facial_expression?: string;
+        body_action?: string;
+        gaze_target?: string;
+        duration_ms?: number;
+        locomotion_goal?: string;
         animation_cue: string;
         partner_reaction_cue: string;
         delay_ms: number;
@@ -283,6 +292,7 @@ export const trionApi = {
   ) =>
     apiFetch<{
       provider: string;
+      voice_id?: string;
       is_mock: boolean;
       speech_rate: number;
       pitch: number;
@@ -290,6 +300,25 @@ export const trionApi = {
       mime_type: string | null;
       visemes: Array<{ t_ms: number; viseme: string; weight: number }>;
     }>("/api/v1/voice/tts", { method: "POST", body: JSON.stringify(payload) }, token),
+
+  previewVoice: (
+    token: string,
+    payload: {
+      voice_id: string;
+      gender: "male" | "female";
+      language: LanguageCode;
+      text: string;
+      speech_rate: number;
+      pitch: number;
+    }
+  ) =>
+    apiFetch<{
+      provider: string;
+      voice_id: string;
+      is_mock: boolean;
+      audio_base64: string | null;
+      mime_type: string | null;
+    }>("/api/v1/voice/preview", { method: "POST", body: JSON.stringify(payload) }, token),
 
   adminOverview: (token: string) =>
     apiFetch<{

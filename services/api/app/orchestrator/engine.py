@@ -3,6 +3,7 @@ from typing import Dict, List, Optional, Tuple
 
 from app.ai.providers import ai_client, build_viseme_timeline
 from app.db.models import Character
+from app.orchestrator.emotion_engine import emotion_engine
 
 
 MODE_INSTRUCTIONS: Dict[str, str] = {
@@ -206,11 +207,20 @@ class ConversationOrchestrator:
                 reply.text = f"({partner_name} bilan hamfikrman) — lekin sening fikringni ham eshitaylik!"
 
             partner_just_said = reply.text
+            choreography = emotion_engine.plan_choreography(
+                character_id=speaker.id,
+                user_text=user_message,
+                reply_text=reply.text,
+                mode=mode,
+                gender=speaker.gender,
+                is_second_turn=idx > 0,
+            )
             turns.append(
                 {
                     "character": speaker,
                     "speaker_name": speaker_name,
                     "reply": reply,
+                    "choreography": choreography,
                     "delay_ms": 0 if idx == 0 else 950,
                     "visemes": build_viseme_timeline(reply.text, speech_rate=speech_rate),
                 }

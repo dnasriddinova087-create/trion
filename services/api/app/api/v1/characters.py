@@ -150,7 +150,7 @@ async def update_voice(
     char = next((c for c in chars if c.id == character_id), None)
     if not char or not char.voice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
-    for field in ["voice_id", "speech_rate", "pitch", "pause_ms"]:
+    for field in ["provider", "voice_id", "speech_rate", "pitch", "pause_ms"]:
         val = getattr(payload, field)
         if val is not None:
             setattr(char.voice, field, val)

@@ -378,20 +378,20 @@ async def provision_user_companions(db: AsyncSession, user_id: str) -> list[Char
     db.add(
         CharacterVoice(
             character_id=male.id,
-            provider="mock",
-            voice_id="onyx",
-            speech_rate=0.96,
-            pitch=0.85,
-            pause_ms=230,
+            provider="edge_tts",
+            voice_id="uz-UZ-SardorNeural",
+            speech_rate=0.98,
+            pitch=0.96,
+            pause_ms=220,
         )
     )
     db.add(
         CharacterVoice(
             character_id=female.id,
-            provider="mock",
-            voice_id="nova",
-            speech_rate=1.03,
-            pitch=1.15,
+            provider="edge_tts",
+            voice_id="uz-UZ-MadinaNeural",
+            speech_rate=1.02,
+            pitch=1.04,
             pause_ms=190,
         )
     )
