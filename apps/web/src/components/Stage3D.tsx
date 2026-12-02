@@ -555,6 +555,51 @@ export function Stage3D({
         </div>
       )}
 
+      {/* Top Status Nameplates for 3D Rig mode (rendered in crisp HTML overlay — zero Drei portal conflicts) */}
+      {showRig3D && (
+        <div className="pointer-events-none absolute left-3 right-3 top-3 z-10 flex items-center justify-center gap-4 pr-36 sm:justify-start sm:pl-4">
+          {characters.map((ch) => {
+            const rt = runtimeByCharId[ch.id] || {
+              cue: "breathe_calm" as AnimationCue,
+              isSpeaking: false,
+              isExcludedInPrivate: false,
+              isAllowedInPrivate: false,
+            };
+            const name = ch.custom_name || (ch.gender === "male" ? "Doniyor" : "Laylo");
+            const label = rt.isExcludedInPrivate
+              ? statusLabels.earsCovered
+              : rt.isSpeaking
+              ? statusLabels.speaking
+              : statusLabels.listening;
+            return (
+              <div
+                key={ch.id}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md transition-all ${
+                  rt.isSpeaking
+                    ? "border-trion-pearl/85 bg-trion-deep/95 text-trion-pearl shadow-glow"
+                    : rt.isExcludedInPrivate
+                    ? "border-amber-400/50 bg-trion-midnight/90 text-amber-200"
+                    : rt.isAllowedInPrivate
+                    ? "border-emerald-400/50 bg-emerald-950/75 text-emerald-100"
+                    : "border-trion-silver/30 bg-trion-midnight/80 text-trion-silver"
+                }`}
+              >
+                {rt.isExcludedInPrivate ? (
+                  <VolumeX className="h-3 w-3 text-amber-300" />
+                ) : rt.isSpeaking ? (
+                  <Volume2 className="h-3 w-3 animate-pulse text-trion-pearl" />
+                ) : rt.isAllowedInPrivate ? (
+                  <Lock className="h-3 w-3 text-emerald-300" />
+                ) : null}
+                <span className="font-semibold text-trion-pearl">{name}</span>
+                <span className="opacity-45">•</span>
+                <span>{label}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {!showRig3D && (
         <div className="pointer-events-none relative z-10 flex h-full w-full items-end justify-center gap-2 px-3 pb-14 pt-3 sm:gap-6 sm:px-6">
           {characters.map((ch) => (

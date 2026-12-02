@@ -2,7 +2,7 @@
 
 import React, { Component, Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Html, useGLTF } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 
@@ -583,25 +583,6 @@ export function Articulated3DHumanoid({
             </mesh>
           </group>
         </group>
-
-        {/* Floating Nameplate */}
-        <Html position={[0, 1.08, 0]} center distanceFactor={6}>
-          <div
-            className={`whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md transition-all ${
-              runtime.isSpeaking
-                ? "border-trion-pearl/85 bg-trion-deep/95 text-trion-pearl shadow-glow"
-                : runtime.isExcludedInPrivate
-                ? "border-amber-400/50 bg-trion-midnight/90 text-amber-200"
-                : runtime.isAllowedInPrivate
-                ? "border-emerald-400/50 bg-emerald-950/75 text-emerald-100"
-                : "border-trion-silver/30 bg-trion-midnight/80 text-trion-silver"
-            }`}
-          >
-            <span className="font-semibold text-trion-pearl">{displayName}</span>
-            <span className="mx-1.5 opacity-50">•</span>
-            <span>{statusLabel}</span>
-          </div>
-        </Html>
       </group>
     </group>
   );
